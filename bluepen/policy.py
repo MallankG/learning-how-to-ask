@@ -19,6 +19,32 @@ class Sample:
     response: list[int]
 
 
+def pack(samples: list) -> list[list]:
+    """Merge turns whose prompt extends the previous turn, so shared history is computed once.
+
+    This applies when the chat template only appends (ExercisePred). Tasks that re-render the
+    history inside one user message simply get packs of one.
+    """
+    packs: list[list] = []
+    for s in samples:
+        if packs:
+            last = packs[-1][-1]
+            seen = last.prompt + last.response
+            if len(s.prompt) > len(seen) and s.prompt[: len(seen)] == seen:
+                packs[-1].append(s)
+                continue
+        packs.append([s])
+    return packs
+
+
+def pack_length(p: list) -> int:
+    return len(p[-1].prompt) + len(p[-1].response)
+
+
+def flatten(items: list) -> list:
+    return [s for x in items for s in (x if isinstance(x, list) else [x])]
+
+
 class Policy:
     def __init__(self, name: str, device: str = "cpu", dtype: str = "bfloat16", gen_batch: int = 64,
                  lora: dict | None = None, checkpoint: str | None = None, trainable: bool = False,
@@ -85,28 +111,32 @@ class Policy:
         return out
 
     # ------------------------------------------------------------------ scoring
-    def response_logits(self, samples: list[Sample], model=None) -> list[torch.Tensor]:
-        """Float logits at each response position, one (len(response), vocab) tensor per sample."""
+    def response_logits(self, items: list, model=None) -> list[torch.Tensor]:
+        """Float logits at each response position, one (len(response), vocab) tensor per sample.
+
+        ``items`` holds samples or packs of samples (see ``pack``); results follow sample order.
+        """
+        packs = [x if isinstance(x, list) else [x] for x in items]
         model = model or self.model
         base = model.get_base_model() if hasattr(model, "get_base_model") else model
         device = next(base.parameters()).device
-        width = max(len(s.prompt) + len(s.response) for s in samples)
-        ids = torch.full((len(samples), width), self.tok.pad_token_id)
+        width = max(pack_length(p) for p in packs)
+        ids = torch.full((len(packs), width), self.tok.pad_token_id)
         mask = torch.zeros_like(ids)
-        for r, s in enumerate(samples):
-            seq = s.prompt + s.response
+        for r, p in enumerate(packs):
+            seq = p[-1].prompt + p[-1].response
             ids[r, : len(seq)] = torch.tensor(seq)
             mask[r, : len(seq)] = 1
         hidden = base.model(input_ids=ids.to(device), attention_mask=mask.to(device), use_cache=False)[0]
         rows = [hidden[r, len(s.prompt) - 1: len(s.prompt) + len(s.response) - 1]
-                for r, s in enumerate(samples)]
+                for r, p in enumerate(packs) for s in p]
         logits = base.lm_head(torch.cat(rows)).float()  # only response positions reach the vocabulary
-        return list(logits.split([len(s.response) for s in samples]))
+        return list(logits.split([len(s.response) for p in packs for s in p]))
 
-    def response_logps(self, samples: list[Sample], model=None) -> list[torch.Tensor]:
-        """Log-probabilities of the response tokens."""
+    def response_logps(self, items: list, model=None) -> list[torch.Tensor]:
+        """Log-probabilities of the response tokens, one tensor per sample."""
         out = []
-        for s, lg in zip(samples, self.response_logits(samples, model)):
+        for s, lg in zip(flatten(items), self.response_logits(items, model)):
             t = torch.tensor(s.response, device=lg.device)
             out.append(F.log_softmax(lg, -1).gather(1, t[:, None])[:, 0])
         return out

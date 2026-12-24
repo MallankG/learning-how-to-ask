@@ -15,7 +15,7 @@ from .backends import make_backend
 from .config import Config
 from .data import load
 from .optim import MasterAdamW
-from .policy import Policy, Sample, microbatches
+from .policy import Policy, Sample, microbatches, pack, pack_length
 from .rollout import collect
 from .schema import Rollout
 from .simulator import assign_controls
@@ -63,7 +63,7 @@ def _logp_sum(policy, samples, cfg, grad: bool):
     """Summed log-probability of all model turns of one conversation."""
     total = 0.0
     with torch.set_grad_enabled(grad):
-        for batch in microbatches(samples, cfg.micro_batch, cfg.micro_tokens):
+        for batch in microbatches(pack(samples), cfg.micro_batch, cfg.micro_tokens, pack_length):
             total = total + sum(x.sum() for x in policy.response_logps(batch))
     return total
 
@@ -94,7 +94,7 @@ def train_offline(cfg: Config, groups: list[list[Rollout]] | None = None) -> Pat
             if cfg.method == "sft":
                 samples = [x for r in batch for x in turn_samples(policy, r)]
                 n = sum(len(x.response) for x in samples)
-                for mb in microbatches(samples, cfg.micro_batch, cfg.micro_tokens):
+                for mb in microbatches(pack(samples), cfg.micro_batch, cfg.micro_tokens, pack_length):
                     loss = -sum(x.sum() for x in policy.response_logps(mb)) / n
                     loss.backward()
                     value += float(loss.detach())
@@ -122,7 +122,7 @@ def _dpo_backward(policy, chosen, rejected, ref, cfg) -> float:
     # d loss / d log p = -beta * sigmoid(-margin) for chosen, and the opposite sign for rejected.
     g = cfg.dpo_beta * float(torch.sigmoid(torch.tensor(-margin))) / cfg.offline_batch
     for samples, sign in ((cs, -1.0), (rs, 1.0)):
-        for mb in microbatches(samples, cfg.micro_batch, cfg.micro_tokens):
+        for mb in microbatches(pack(samples), cfg.micro_batch, cfg.micro_tokens, pack_length):
             (sign * g * sum(x.sum() for x in policy.response_logps(mb))).backward()
     return float(-F.logsigmoid(torch.tensor(margin)))
 

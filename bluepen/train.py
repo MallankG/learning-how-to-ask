@@ -18,7 +18,7 @@ from .config import Config
 from .critique import VARIANTS, teacher_messages, write_critiques
 from .data import load, write_jsonl
 from .optim import MasterAdamW
-from .policy import Policy, Sample, microbatches
+from .policy import Policy, Sample, flatten, microbatches, pack, pack_length
 from .rollout import RolloutConfig, collect
 from .schema import Rollout
 from .simulator import assign_controls
@@ -103,13 +103,14 @@ def compute_loss(policy: Policy, ref_model, examples: list[TurnExample], cfg: Co
     """Accumulate gradients of the joint objective over micro-batches."""
     n_tokens = sum(len(e.response) for e in examples) or 1
     totals = dict.fromkeys(("pg", "kl", "entropy", "crit", "gap", "gap_weight"), 0.0)
-    for batch in microbatches(examples, cfg.micro_batch, cfg.micro_tokens):
+    for packs in microbatches(pack(examples), cfg.micro_batch, cfg.micro_tokens, pack_length):
+        batch = flatten(packs)
         ref = [None] * len(batch)
         if ref_model is not None and cfg.kl_coef and cfg.grpo:
             with torch.no_grad():
-                ref = policy.response_logits(batch, ref_model)
+                ref = policy.response_logits(packs, ref_model)
         loss = 0.0
-        for ex, logits, ref_logits in zip(batch, policy.response_logits(batch), ref):
+        for ex, logits, ref_logits in zip(batch, policy.response_logits(packs), ref):
             tokens = torch.tensor(ex.response, device=logits.device)
             if cfg.grpo:
                 ref_logits = None if ref_logits is None else ref_logits.to(logits.device)

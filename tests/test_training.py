@@ -13,7 +13,7 @@ from bluepen import STOP, losses
 from bluepen.config import Config, load_config
 from bluepen.critique import critic_messages, teacher_messages
 from bluepen.optim import MasterAdamW
-from bluepen.policy import Policy, Sample, classify_turn, microbatches
+from bluepen.policy import Policy, Sample, classify_turn, microbatches, pack
 from bluepen.rollout import RolloutConfig, collect, shaped_reward
 from bluepen.schema import Controls, Instance, Rollout, Turn
 from bluepen.train import attach_teacher, build_examples, compute_loss
@@ -232,3 +232,50 @@ def test_collect_statuses(policy):
     assert [r.n_turns for r in rs] == [1, 0, 4]
     assert rs[1].reward == 0.0 and rs[0].reward == rs[0].score
     assert rs[2].reward == pytest.approx(rs[2].score - 0.20)
+
+
+def test_packed_turns_give_the_same_logits(policy):
+    a = Sample([5, 6, 7], [8, 9, 1])
+    b = Sample([5, 6, 7, 8, 9, 1, 20, 21], [30, 1])
+    other = Sample([4, 4, 4, 4], [2, 1])
+    packs = pack([a, b, other])
+    assert [len(p) for p in packs] == [2, 1]
+    for x, y in zip(policy.response_logits(packs), policy.response_logits([a, b, other])):
+        assert x.detach() == pytest.approx(y.detach(), abs=1e-4)
+
+
+@pytest.mark.parametrize("method", ["sft", "dpo", "sdpo_offpolicy"])
+def test_offline_methods_favour_the_best_conversation(policy, method, tmp_path, monkeypatch):
+    from bluepen import offline
+
+    monkeypatch.setattr(offline, "make_policy", lambda cfg: policy)
+    monkeypatch.setattr(Policy, "save", lambda self, path: None)
+    good = make_rollout(policy, ["Good one?"], 1.0)
+    group = [good, make_rollout(policy, ["Bad"], 0.0), make_rollout(policy, ["Worse"], 0.1)]
+    gap = lambda: float(policy.response_logps(offline.turn_samples(policy, good))[0].sum().detach()
+                        - policy.response_logps(offline.turn_samples(policy, group[1]))[0].sum().detach())
+    before, start = gap(), copy.deepcopy(policy.model.state_dict())
+    offline.train_offline(Config(method=method, out_dir=str(tmp_path), offline_lr=1e-3, offline_epochs=5,
+                                 micro_batch=2), [group])
+    if method == "sdpo_offpolicy":  # its target is a distribution, not a preferred conversation
+        assert any((v != start[k]).any() for k, v in policy.model.state_dict().items())
+    else:
+        assert gap() > before
+
+
+def test_offline_selection():
+    from bluepen.offline import select
+
+    rs = [SimpleNamespace(valid=True, n_turns=1, reward=x) for x in (0.1, 0.9, 0.3, 0.2, 0.8)]
+    [(best, rejected)] = select([rs])
+    assert best.reward == 0.9 and sorted(r.reward for r in rejected) == [0.1, 0.2, 0.3]
+
+
+def test_self_distillation_only_uses_no_reward_terms(policy):
+    r = make_rollout(policy, ["Why?"], 0.4)
+    examples, where = build_examples(policy, [[r]])
+    cfg = Config(grpo=False, distill_stop=True, critique_tokens=4, top_k=8, method="priv_only")
+    attach_teacher(policy, [r], examples, where, cfg, "priv_only")
+    assert examples[where[(0, 1)]].index is not None  # stop tokens are distilled only when asked
+    stats = compute_loss(policy, None, examples, cfg)
+    assert stats["pg"] == stats["kl"] == 0 and stats["crit"] > 0
