@@ -18,7 +18,8 @@ class MasterAdamW:
         # Copying is only needed for low-precision or off-host parameters.
         self.master = [p if p.dtype == torch.float32 and p.device.type == "cpu"
                        else p.detach().float().cpu().requires_grad_() for p in self.params]
-        self.opt = torch.optim.AdamW(self.master, lr=lr, weight_decay=weight_decay, betas=betas)
+        self.opt = torch.optim.AdamW(self.master, lr=lr, weight_decay=weight_decay, betas=betas,
+                                     foreach=False)  # foreach needs a second copy of everything
         self.grad_clip = grad_clip
 
     def step(self) -> float:

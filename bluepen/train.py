@@ -18,7 +18,7 @@ from .config import Config
 from .critique import VARIANTS, teacher_messages, write_critiques
 from .data import load, write_jsonl
 from .optim import MasterAdamW
-from .policy import Policy, Sample, flatten, microbatches, pack, pack_length
+from .policy import Policy, Sample, flatten, microbatches, pack, pack_length, release_memory
 from .rollout import RolloutConfig, collect
 from .schema import Rollout
 from .simulator import assign_controls
@@ -96,6 +96,7 @@ def attach_teacher(policy: Policy, rollouts: list[Rollout], examples: list[TurnE
                               lambda j: len(j[1].prompt) + len(j[1].response)):
         for (ex, _), logits in zip(batch, policy.response_logits([s for _, s in batch])):
             ex.index, ex.teacher_logp = losses.teacher_target(logits, cfg.top_k)
+        release_memory()
     return critiques
 
 
@@ -131,6 +132,8 @@ def compute_loss(policy: Policy, ref_model, examples: list[TurnExample], cfg: Co
                     totals["gap_weight"] += ex.weight * float(hit.sum())
         if backward and torch.is_tensor(loss) and loss.requires_grad:
             loss.backward()
+        del loss
+        release_memory()
     totals["teacher_gap"] = totals.pop("gap") / max(totals.pop("gap_weight"), 1e-12)
     return totals
 

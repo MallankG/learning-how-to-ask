@@ -9,7 +9,7 @@ dtype: bfloat16
 lora: null
 gradient_checkpointing: false
 gen_batch: 32
-micro_batch: 4
+micro_batch: 1
 micro_tokens: 6000
 workers: 1
 steps: 16

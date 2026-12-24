@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
+import sys
 from dataclasses import dataclass
 
 import torch
@@ -108,6 +111,7 @@ class Policy:
             for row, i in enumerate(idx):
                 seq = gen[row]
                 out[i] = seq[: seq.index(self.eot) + 1] if self.eot in seq else seq
+            release_memory()
         return out
 
     # ------------------------------------------------------------------ scoring
@@ -144,6 +148,13 @@ class Policy:
     def save(self, path: str) -> None:
         self.model.save_pretrained(path)
         self.tok.save_pretrained(path)
+
+
+def release_memory() -> None:
+    """Give freed heap pages back to the OS. glibc otherwise holds several GB in CPU training."""
+    if sys.platform == "linux" and not torch.cuda.is_available():
+        with contextlib.suppress(OSError, AttributeError):
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
 
 
 def classify_turn(text: str) -> str:
