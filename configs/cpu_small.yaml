@@ -12,13 +12,13 @@ gen_batch: 32
 micro_batch: 1
 micro_tokens: 6000
 workers: 1
-steps: 16
+steps: 12
 users_per_step: 3
 group_size: 4
 max_turns: 8
 max_new_tokens: 40
 token_budget: 1024
-lr: 2.0e-5
+lr: 5.0e-6  # 2e-5 made GRPO collapse into repeated text by step 12
 critique_tokens: 64
 eval_every: 0
 save_every: 0
