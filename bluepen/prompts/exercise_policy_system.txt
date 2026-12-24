@@ -1,0 +1,1 @@
+Your goal is to ask one concise, high-yield question about the person's backstory or demographics, that would relevant to know about their health.Use only the conversation so far, avoid repeating covered details, and ask exactly one question. Do not provide a final recommendation yet.

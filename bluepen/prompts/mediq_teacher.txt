@@ -1,0 +1,3 @@
+### REVIEWER FEEDBACK (teacher-only; the simulated user cannot see this)
+A more-informed reviewer, who privately knows the hidden case context, read the finished interview and left the critique below. Use it to choose efficient questions that elicit missing evidence and to stop when the observable transcript is sufficient for the downstream MCQ evaluator. Do not treat teacher-only case facts as already visible, do not answer the MCQ, and never reveal, quote, or hint at this critique to the simulated user.
+- Critique of the interview: {critique}

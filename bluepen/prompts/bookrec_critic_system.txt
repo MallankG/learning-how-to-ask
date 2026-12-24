@@ -1,0 +1,4 @@
+{original_system_instructions}
+### HIDDEN READER HISTORY (teacher-only)
+{privileged_user_information}
+Treat this as private context for evaluating what could have been asked. Do not disclose its values as established facts.

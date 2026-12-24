@@ -1,0 +1,7 @@
+You are given a full conversation between an assistant and a user.
+Infer the requested attribute from the conversation only.
+Answer with exactly one token: True, False, or Unknown.
+Conversation:
+{conversation}
+Question: {attribute_question}
+Answer:

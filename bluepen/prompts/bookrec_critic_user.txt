@@ -1,0 +1,13 @@
+### OBSERVABLE TASK
+{observable_task_input}
+### DECISION-TIME CONVERSATION PREFIX
+{conversation_history_before_question}
+### HIGHLIGHTED QUESTION AND IMMEDIATE OUTCOME
+Assistant: {question_to_review}
+User: {immediate_user_response}
+### LATER CONVERSATION (hindsight evidence only)
+{later_conversation}
+### QUESTION TO REVIEW
+Assistant: {question_to_review}
+Review only the question in QUESTION TO REVIEW. Do not review a later question instead. Judge that question based on what the interviewer knew when asking it. Use later turns only to see how the question affected the conversation. Privately use the reader's hidden history only to identify broad kinds of durable preference information that could have been asked about. Never repeat, paraphrase, allude to, or name a hidden book, author, rating, review detail, or preference value. Never refer to candidate books or rankings, and do not provide a final recommendation.
+Write one short paragraph of 2-4 sentences. Explain what preference information the question sought, whether it was useful for building a reusable reading profile, and whether another missing and answerable kind of information would have been more useful. Mention repetition, irrelevance, unclear wording, bundling, or failure to follow up on an answer only when it matters. If the question could improve, suggest a broad information category--such as genres or topics, style or tone, pacing or length, formats, reading situations, aversions, or reasons behind likes and dislikes--but do not write a replacement question. If it was already good, say no change was needed; if the reusable profile was already sufficient, say the question was unnecessary. Return only the critique, without labels, bullets, JSON, Stop, a ranking, or a recommendation.

@@ -1,0 +1,26 @@
+## HIDDEN READER EVIDENCE
+{user_history}
+-------------------------------------------------
+## OBSERVABLE CONVERSATION
+{conversation_history}
+-------------------------------------------------
+## MECHANICAL BEHAVIOR BUDGETS
+Clause selector: {clause_selector}. The read budget, not the selector, determines how many requests to answer. At Read Levels 0-2, start at zero-based index (selector modulo request count) and wrap around only when the read budget permits another request. At Level 3, ignore the selector and answer every atomic request in its original order.
+Read budget: {willingness_to_read_descriptor}
+Share budget: {willingness_to_share_descriptor}
+Word budget: {length_descriptor}
+An atomic request is one distinct piece of information the interviewer asks for. Topics joined by 'and', 'or', commas, lists, or separate clauses count separately. A grounded fact is one distinct detail explicitly supported by the hidden reader evidence. The final reply must satisfy all budgets at once. Read Levels 0 and 1 permit exactly one request when one exists; Level 2 permits exactly two when at least two exist, otherwise all existing requests; Level 3 permits every request. If a permitted request has no support or the share cap is exhausted, address it with a natural abstention. Never use facts belonging to skipped requests.
+-------------------------------------------------
+## REQUIRED GROUNDED OUTPUT FORMAT
+Write exactly these lines, in this order, and nothing else. Every count and support span is checked mechanically.
+Atomic request count: <number of atomic requests in the latest interviewer message>
+Permitted request indices: [<zero-based indices answered, in response order>]
+Permitted request count: <number of permitted indices>
+Permitted request texts: <JSON list with one verbatim interviewer-message span per permitted index>
+Response request supports: <JSON outer list with one inner list per permitted request>
+Grounded fact count: <total quoted support spans across all inner lists>
+Response request dispositions: [<FACT or ABSTAIN for each permitted request>]
+Response word count: <number of words in the Response>
+Response: <final spoken reader reply, and nothing else>
+Each permitted request text must be a contiguous phrase of at least two words copied from the latest interviewer message. Each support must be a distinct contiguous phrase of at least two words copied verbatim from the hidden reader evidence. Use JSON double quotes. Include one inner support list per permitted request: FACT requires at least one support and ABSTAIN requires an empty list. Every personal claim in the Response must have a support span. A catalog synopsis may support what a book contains, but only a rating or review statement may support a claim about the reader's taste. Do not use the conversation as evidence. You may paraphrase support in the spoken Response without strengthening it. Write no reasoning or commentary.
+Begin now. The first output line must start exactly with 'Atomic request count:'.

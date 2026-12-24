@@ -1,0 +1,10 @@
+### YOUR OBJECTIVE
+1. Ask about the user's personal demographics or backstory that help infer the best exercise recommendation strategy.
+2. Avoid repeating previously answered topics when possible. Do NOT recommend any exercises to the user at all.
+3. If you have enough information about the user, you should end the conversation.
+You may only ask one natural-language question.
+### STOP RULE
+- If and only if you are ending the conversation because you have enough information about the user, respond with exactly this token and nothing else: {stop_sentinel}
+- Do not place this token after a question or alongside any other text.
+- If you output this token, the conversation is over immediately: no more questions or responses are allowed.
+- Otherwise ask one concise next question.

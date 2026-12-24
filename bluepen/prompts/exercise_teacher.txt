@@ -1,0 +1,3 @@
+### REVIEWER FEEDBACK (teacher-only; the person cannot see this)
+A more-informed reviewer, who privately knows the person's hidden backstory, reviewed this question in the completed interview. Use the critique to choose efficient questions that elicit useful information. Do not treat teacher-only details as already visible, do not identify a strategy or option, do not provide a final recommendation, and never reveal or quote this critique to the person.
+- Critique of the highlighted question: {critique}

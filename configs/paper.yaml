@@ -1,0 +1,18 @@
+# Settings from section 4.2 and appendix A.5. Set task, data_dir, method and out_dir per run.
+model: Qwen/Qwen2.5-7B-Instruct
+backend: openai
+llm_model: Qwen/Qwen3.8-27B
+steps: 100
+users_per_step: 8
+group_size: 8
+max_turns: 20
+max_new_tokens: 128
+token_budget: 4096
+temperature: 0.7
+lr: 5.0e-7
+kl_coef: 1.0e-3
+entropy_coef: 1.0e-4
+lam: 0.1
+top_k: 64
+critique_tokens: 160
+seed: 1234

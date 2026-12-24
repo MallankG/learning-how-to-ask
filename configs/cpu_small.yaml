@@ -1,0 +1,27 @@
+# Small CPU experiment: Qwen2.5-0.5B with LoRA against the rule-based user. Not the paper's setting.
+task: exercise
+data_dir: data/exercise_scripted
+model: Qwen/Qwen2.5-0.5B-Instruct
+backend: scripted
+device: cpu
+ref_device: cpu
+dtype: bfloat16
+lora: {r: 16, lora_alpha: 32, target_modules: [q_proj, k_proj, v_proj, o_proj, up_proj, down_proj, gate_proj]}
+gradient_checkpointing: false
+gen_batch: 32
+micro_batch: 8
+micro_tokens: 6000
+workers: 1
+steps: 40
+users_per_step: 4
+group_size: 4
+max_new_tokens: 48
+token_budget: 1024
+lr: 3.0e-4
+critique_tokens: 80
+eval_every: 0
+save_every: 0
+offline_lr: 1.0e-4
+eval_runs: 5
+eval_users: 40
+extra: {offline_users: 40}

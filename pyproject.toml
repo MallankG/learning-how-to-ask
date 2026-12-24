@@ -1,0 +1,26 @@
+[project]
+name = "bluepen"
+version = "0.1.0"
+description = "Reimplementation of BluePen (arXiv 2612.17625): learning what to ask and when to stop"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.4", "transformers>=5.0", "accelerate", "peft", "pyyaml", "httpx", "numpy", "scipy", "matplotlib"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["bluepen", "bluepen.tasks"]
+
+[tool.setuptools.package-data]
+bluepen = ["prompts/*.txt"]
+
+[tool.ruff]
+line-length = 120
+lint.ignore = ["SIM115", "TRY004"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

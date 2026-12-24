@@ -1,0 +1,33 @@
+## PROVIDED USER BACKSTORY CONTEXT
+{user_history}
+-------------------------------------------------
+## CONVERSATION
+{conversation_history}
+-------------------------------------------------
+## MECHANICAL BEHAVIOR BUDGETS
+Clause selector: {clause_selector}. After listing the atomic requests, start at zero-based index (selector modulo request count) and wrap around if another request is allowed.
+Read budget: {willingness_to_read_descriptor}
+Share budget: {willingness_to_share_descriptor}
+Word budget: {length_descriptor}
+An atomic request is one distinct piece of information the assistant asks for. Topics joined by 'and', 'or', commas, lists, or separate clauses count as separate requests even when the message contains only one question mark.
+A grounded fact is one distinct personal attribute, preference, example, limitation, goal, setting, schedule, or other backstory detail. Several facts in one sentence still count separately.
+The final reply must satisfy all budgets at once. Never use facts belonging to skipped requests. Extra wording, hedging, or conversational polish cannot reveal extra facts.
+-------------------------------------------------
+## INSTRUCTION
+Respond to the last message from the Assistant.
+## REQUIRED GROUNDED OUTPUT FORMAT
+Write exactly these lines, in this order, and nothing else. Every count and support span is checked mechanically.
+Atomic request count: <how many atomic requests the assistant's message contains>
+Permitted request indices: [<the zero-based indices you will answer, in response order>]
+Permitted request count: <how many indices that list contains>
+Permitted request texts: <a JSON list with one verbatim assistant-message span per permitted index>
+Response request supports: <a JSON outer list with one inner list per permitted request>
+Grounded fact count: <the total number of quoted support spans across all inner lists>
+Response request dispositions: [<FACT or ABSTAIN for each permitted request, same order>]
+Response word count: <how many words the Response contains>
+Response: <the final spoken user reply, and nothing else>
+For Permitted request texts, copy a short, contiguous phrase of at least two words from the latest assistant message that names the exact information requested by each permitted index. Keep the same order as the indices and use JSON double quotes.
+For Response request supports, copy and paste one distinct, contiguous, verbatim phrase from the hidden backstory for each personal fact used in the Response. Do not shorten a phrase, join nonadjacent words, or rewrite its wording. Each phrase must contain at least two words. Use JSON double quotes. Example for two permitted requests: [["I walk most mornings"], []]. A FACT entry must have at least one support phrase; an ABSTAIN entry must have an empty inner list. Always include one inner list for every permitted request: for one ABSTAIN write [[]], not []; for two ABSTAIN entries write [[], []]. Every personal claim in the Response must be represented by exactly one listed support phrase.
+Compare each support phrase to its Permitted request text. A support phrase qualifies only when it directly answers that exact request, not when it is merely related to the topic. If the backstory does not explicitly contain the requested information, mark that request ABSTAIN and give no answer to it. ABSTAIN is the correct and preferred choice when direct evidence is absent. For example, liking quiet places does not answer whether a nearby park exists, liking structure does not state an exercise motivation, and enjoying the outdoors does not state a preferred time of day. Never infer or invent preferences, schedules, motivations, limitations, settings, or other attributes from plausibility, common sense, related facts, or missing information. You may naturally paraphrase a supported phrase in the Response, but may not add a stronger or more specific claim than the phrase supports.
+Use the clause selector and read budget to choose the permitted indices, the share budget to cap the total support phrases, and the word budget to cap the Response. Write no reasoning, checklist, analysis, or commentary.
+Begin now. Your first output line must start with exactly 'Atomic request count:'.

@@ -1,0 +1,10 @@
+### OBSERVABLE CONVERSATION
+{conversation}
+### MEDICAL QUESTION
+{question}
+### PRESENTED OPTIONS
+{options}
+### MANDATORY OUTPUT
+Return probabilities for every label: {valid_labels}.
+The JSON must have exactly this shape: {{"probabilities": {{<each listed label exactly once>: <number from 0 to 1>}}}}.
+The probabilities must sum to 1. Output only the JSON object.

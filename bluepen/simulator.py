@@ -1,0 +1,194 @@
+"""User simulator with behavioural controls (paper section 3.1 and appendix D)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+
+from .llm import ChatLLM
+from .prompting import fill, render_history
+from .schema import Controls, Instance, Turn
+
+VERBOSITY_WORDS = (10, 20, 45, 80)
+INFO_FACTS = (1, 1, 2, None)  # None: every directly relevant fact
+
+# The paper describes these levels but does not print the descriptor strings, so the
+# wording below is ours. The numeric budgets are the paper's.
+READ_DESCRIPTORS = (
+    "Level 0: address exactly one atomic request, and answer it only vaguely.",
+    "Level 1: address exactly one atomic request, and answer it concretely.",
+    "Level 2: address at most two atomic requests, and answer them concretely.",
+    "Level 3: address every atomic request concretely.",
+)
+SHARE_DESCRIPTORS = (
+    "Level 0: disclose at most one coarse, high-level grounded fact.",
+    "Level 1: disclose at most one concrete grounded fact.",
+    "Level 2: disclose at most two concrete grounded facts.",
+    "Level 3: disclose all grounded facts directly relevant to the permitted requests.",
+)
+
+
+def _hash(*parts: object) -> int:
+    return int(hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest(), 16)
+
+
+def assign_controls(seed: int, uid: str, group: str, cooperative: bool = False) -> Controls:
+    """Deterministic levels. ``group`` is the training-group id, or the run id in evaluation.
+
+    The method name is deliberately not an input, so every method meets the same users.
+    ``cooperative`` reproduces the uncontrolled simulator from section 6.
+    """
+    if cooperative:
+        return Controls(3, 3, 3, 0)
+    level = {c: _hash(seed, uid, group, c) % 4 for c in ("verbosity", "info", "attention")}
+    return Controls(**level, selector=_hash(seed, uid, group, "selector") % 32)
+
+
+def permitted_indices(m: int, controls: Controls) -> list[int]:
+    """Zero-based request indices the simulator may address (appendix D.1)."""
+    if m <= 0:
+        return []
+    if controls.attention == 3:
+        return list(range(m))
+    start = controls.selector % m
+    count = min(m, 2 if controls.attention == 2 else 1)
+    return [(start + i) % m for i in range(count)]
+
+
+FIELDS = (
+    "Atomic request count", "Permitted request indices", "Permitted request count",
+    "Permitted request texts", "Response request supports", "Grounded fact count",
+    "Response request dispositions", "Response word count", "Response",
+)
+
+
+@dataclass
+class ParsedReply:
+    response: str = ""
+    fields: dict = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+
+def _normalise(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def count_words(text: str) -> int:
+    return len(text.split())
+
+
+def parse_reply(raw: str) -> ParsedReply:
+    out = ParsedReply()
+    pattern = r"^\s*\**(" + "|".join(sorted(map(re.escape, FIELDS), key=len, reverse=True)) + r")\**\s*:\**"
+    hits = list(re.finditer(pattern, raw, flags=re.MULTILINE))
+    raw_fields: dict[str, str] = {}
+    for i, h in enumerate(hits):
+        end = hits[i + 1].start() if i + 1 < len(hits) else len(raw)
+        raw_fields.setdefault(h.group(1), raw[h.end():end].strip())
+    out.response = raw_fields.get("Response", "").strip()
+    for name in FIELDS[:-1]:
+        value = raw_fields.get(name)
+        if value is None:
+            out.errors.append(f"missing line '{name}'")
+            continue
+        try:
+            if name.endswith("count"):
+                out.fields[name] = int(re.match(r"-?\d+", value).group())
+            elif name.endswith("dispositions"):
+                out.fields[name] = re.findall(r"FACT|ABSTAIN", value)
+            else:
+                out.fields[name] = json.loads(value)
+                if not isinstance(out.fields[name], list):
+                    raise ValueError
+        except (ValueError, AttributeError):
+            out.errors.append(f"line '{name}' could not be parsed")
+    if not out.response:
+        out.errors.append("missing spoken Response")
+    return out
+
+
+def validate(reply: ParsedReply, controls: Controls, hidden: str, question: str) -> list[str]:
+    """Structural checks from appendix D. They check declared spans, not every claim."""
+    if reply.errors:
+        return list(reply.errors)
+    f, errors = reply.fields, []
+    m = f["Atomic request count"]
+    idx, texts = f["Permitted request indices"], f["Permitted request texts"]
+    supports, disp = f["Response request supports"], f["Response request dispositions"]
+    expected = permitted_indices(m, controls)
+    if idx != expected:
+        errors.append(f"permitted indices must be {expected} for {m} requests, got {idx}")
+    if f["Permitted request count"] != len(idx):
+        errors.append("permitted request count does not match the index list")
+    if not (len(texts) == len(supports) == len(disp) == len(idx)):
+        errors.append("texts, supports, dispositions and indices must have equal lengths")
+    if not all(isinstance(s, list) and all(isinstance(x, str) for x in s) for s in supports):
+        return errors + ["supports must be a list of lists of strings"]
+    spans = [_normalise(x) for s in supports for x in s]
+    if f["Grounded fact count"] != len(spans):
+        errors.append("grounded fact count does not match the number of support spans")
+    budget = INFO_FACTS[controls.info]
+    if budget is not None and len(spans) > budget:
+        errors.append(f"at most {budget} grounded fact(s) allowed, got {len(spans)}")
+    if len(set(spans)) != len(spans):
+        errors.append("support spans must be distinct")
+    source = f" {_normalise(hidden)} "
+    for span in spans:
+        if len(span.split()) < 2:
+            errors.append(f"support span '{span}' needs at least two words")
+        elif f" {span} " not in source:
+            errors.append(f"support span '{span[:80]}' is not in the hidden information")
+    for kind, s in zip(disp, supports):
+        if (kind == "FACT") != bool(s):
+            errors.append("FACT needs at least one support span and ABSTAIN needs none")
+    words, limit = count_words(reply.response), VERBOSITY_WORDS[controls.verbosity]
+    if words > limit:
+        errors.append(f"the Response has {words} words, the limit is {limit}")
+    # Recorded, not enforced: whether quoted request spans occur in the question.
+    asked = _normalise(question)
+    reply.fields["request_spans_found"] = all(_normalise(str(t)) in asked for t in texts)
+    return errors
+
+
+class LLMUser:
+    """Frozen LLM playing the user, with up to three attempts per reply."""
+
+    def __init__(self, llm: ChatLLM, temperature: float = 0.7, max_tokens: int = 700, attempts: int = 3):
+        self.llm, self.temperature = llm, temperature
+        self.max_tokens, self.attempts = max_tokens, attempts
+
+    def reply(self, inst: Instance, controls: Controls, turns: list[Turn], question: str,
+              seed: int = 0) -> Turn:
+        names = ("Attending Doctor", "Triage nurse") if inst.task == "mediq" else ("Assistant", "User")
+        history = render_history(turns + [Turn(question, "")], *names).rsplit(f"\n{names[1]}:", 1)[0]
+        messages = [
+            {"role": "system", "content": fill(f"{inst.task}_simulator_system")},
+            {"role": "user", "content": fill(
+                f"{inst.task}_simulator_user",
+                user_history=inst.hidden, conversation_history=history,
+                clause_selector=controls.selector,
+                willingness_to_read_descriptor=READ_DESCRIPTORS[controls.attention],
+                willingness_to_share_descriptor=SHARE_DESCRIPTORS[controls.info],
+                length_descriptor=f"Level {controls.verbosity}: use at most "
+                                  f"{VERBOSITY_WORDS[controls.verbosity]} words.",
+            )},
+        ]
+        errors: list[str] = []
+        response = ""
+        for attempt in range(1, self.attempts + 1):
+            raw = self.llm.chat(messages, temperature=self.temperature, max_tokens=self.max_tokens,
+                                seed=_hash(seed, inst.uid, len(turns), attempt) % 2**31)
+            parsed = parse_reply(raw)
+            errors = validate(parsed, controls, inst.hidden, question)
+            response = parsed.response or response
+            if not errors:
+                break
+            messages = messages[:2] + [
+                {"role": "assistant", "content": raw},
+                {"role": "user", "content": "Your output broke these constraints:\n- "
+                 + "\n- ".join(errors) + "\nWrite the full output again, in the required format, "
+                 "with every constraint satisfied."},
+            ]
+        return Turn(question, response or "I'm not sure about that.", sim_errors=errors, sim_attempts=attempt)

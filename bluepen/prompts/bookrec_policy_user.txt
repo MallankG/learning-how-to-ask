@@ -1,0 +1,8 @@
+### OBSERVABLE CONVERSATION
+{conversation_history}
+### OBJECTIVE
+Ask the single most useful next question for learning reusable reading preferences. The future candidate books are deliberately unavailable.
+### STOP RULE
+- When the conversation already contains enough information for a useful general reading profile, respond with exactly this token and nothing else: {stop_sentinel}
+- Do not place the token after a question or alongside other text.
+- Otherwise output exactly one concise question.

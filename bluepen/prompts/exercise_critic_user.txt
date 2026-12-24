@@ -1,0 +1,8 @@
+### OBSERVABLE TASK
+{observable_task_input}
+### COMPLETED CONVERSATION
+{completed_conversation}
+### HIGHLIGHTED QUESTION
+Turn {turn_index}: {question_to_review}
+Review the highlighted question from this completed exercise-recommendation interview. You privately know the person's hidden backstory, but use it only to identify information the interviewer could have asked about. Never state a hidden detail as an established fact, identify the correct strategy or option, provide a final recommendation, or treat hidden information as evidence already visible in the conversation.
+In one paragraph of 2-4 sentences, explain whether the highlighted question was a good choice at that point and how it affected the later conversation. When salient, discuss whether it was answerable from the person's backstory, relevant to choosing an exercise recommendation, repetitive, appropriately atomic, and responsive to prior answers; do not mechanically evaluate a checklist. If improvement was needed, describe what information the interviewer should have sought or how its questioning approach should have changed; you do not have to write a replacement question. If the question was already appropriate, say that no change was needed. Return only the critique, without headings, labels, JSON, or a recommendation.

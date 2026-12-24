@@ -1,0 +1,208 @@
+"""Online training: BluePen, GRPO and the Table 2 ablations (Algorithm 1)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import random
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import torch
+from transformers import AutoModelForCausalLM
+
+from . import losses
+from .backends import make_backend
+from .config import Config
+from .critique import VARIANTS, teacher_messages, write_critiques
+from .data import load, write_jsonl
+from .optim import MasterAdamW
+from .policy import Policy, Sample, microbatches
+from .rollout import RolloutConfig, collect
+from .schema import Rollout
+from .simulator import assign_controls
+from .tasks import get_task
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class TurnExample(Sample):
+    """One generated model turn with everything both losses need."""
+
+    advantage: float = 0.0
+    use_grpo: bool = True
+    # Distillation target for the first len(index) response tokens.
+    index: torch.Tensor | None = None
+    teacher_logp: torch.Tensor | None = None
+    weight: float = 0.0
+
+
+def rollout_config(cfg: Config) -> RolloutConfig:
+    return RolloutConfig(cfg.max_turns, cfg.max_new_tokens, cfg.token_budget, cfg.temperature, cfg.workers)
+
+
+def make_policy(cfg: Config, trainable: bool = True, checkpoint: str | None = None) -> Policy:
+    return Policy(cfg.model, cfg.device, cfg.dtype, cfg.gen_batch, cfg.lora, checkpoint, trainable,
+                  cfg.gradient_checkpointing and trainable)
+
+
+def build_examples(policy: Policy, groups: list[list[Rollout]]) -> tuple[list[TurnExample], dict]:
+    """Turn conversations into per-turn examples with group-relative advantages."""
+    examples, where = [], {}
+    flat = 0
+    for group in groups:
+        adv = losses.group_advantages([r.reward if r.valid else None for r in group])
+        for r, a in zip(group, adv):
+            if r.valid:  # technical failures leave both losses
+                task = get_task(r.instance.task)
+                for t in range(r.n_turns + bool(r.final_ids)):
+                    ids = r.turns[t].question_ids if t < r.n_turns else r.final_ids
+                    if ids:
+                        where[(flat, t)] = len(examples)
+                        examples.append(TurnExample(
+                            policy.encode(task.policy_messages(r.instance, r.turns[:t])), ids, a))
+            flat += 1
+    return examples, where
+
+
+@torch.no_grad()
+def attach_teacher(policy: Policy, rollouts: list[Rollout], examples: list[TurnExample], where: dict,
+                   cfg: Config, variant: str) -> dict:
+    """Critique every question, score it under the teacher, and store top-K targets and weights."""
+    usable = {i for i, r in enumerate(rollouts) if r.valid}
+    critiques = write_critiques(policy, rollouts, variant, cfg.critique_tokens)
+    if cfg.distill_stop:  # section 6 study only
+        for i, r in enumerate(rollouts):
+            if r.status == "stopped":
+                critiques[(i, r.n_turns)] = critiques.get((i, r.n_turns - 1), "") if r.n_turns else ""
+    by_rollout: dict[int, list[int]] = {}
+    jobs = []
+    for (i, t), text in sorted(critiques.items()):
+        if i not in usable or (i, t) not in where:
+            continue
+        ex = examples[where[(i, t)]]
+        n = policy.content_length(ex.response)  # the end-of-turn marker is not a question token
+        if n:
+            by_rollout.setdefault(i, []).append(len(jobs))
+            jobs.append((ex, Sample(policy.encode(teacher_messages(rollouts[i], t, text, variant)),
+                                    ex.response[:n])))
+    weights = losses.critique_weights([[len(jobs[j][1].response) for j in js] for js in by_rollout.values()])
+    for js, ws in zip(by_rollout.values(), weights):
+        for j, w in zip(js, ws):
+            jobs[j][0].weight = w
+    for batch in microbatches(jobs, cfg.micro_batch, cfg.micro_tokens,
+                              lambda j: len(j[1].prompt) + len(j[1].response)):
+        for (ex, _), logits in zip(batch, policy.response_logits([s for _, s in batch])):
+            ex.index, ex.teacher_logp = losses.teacher_target(logits, cfg.top_k)
+    return critiques
+
+
+def compute_loss(policy: Policy, ref_model, examples: list[TurnExample], cfg: Config, backward: bool = True) -> dict:
+    """Accumulate gradients of the joint objective over micro-batches."""
+    n_tokens = sum(len(e.response) for e in examples) or 1
+    totals = dict.fromkeys(("pg", "kl", "entropy", "crit", "gap", "gap_weight"), 0.0)
+    for batch in microbatches(examples, cfg.micro_batch, cfg.micro_tokens):
+        ref = [None] * len(batch)
+        if ref_model is not None and cfg.kl_coef and cfg.grpo:
+            with torch.no_grad():
+                ref = policy.response_logits(batch, ref_model)
+        loss = 0.0
+        for ex, logits, ref_logits in zip(batch, policy.response_logits(batch), ref):
+            tokens = torch.tensor(ex.response, device=logits.device)
+            if cfg.grpo:
+                ref_logits = None if ref_logits is None else ref_logits.to(logits.device)
+                pg, kl, ent = losses.grpo_terms(logits, tokens, ex.advantage, ref_logits)
+                loss = loss + (pg + cfg.kl_coef * kl - cfg.entropy_coef * ent) / n_tokens
+                for k, v in (("pg", pg), ("kl", kl), ("entropy", ent)):
+                    totals[k] += float(v.detach()) / n_tokens
+            if ex.index is not None and ex.weight:
+                n = len(ex.index)
+                token_loss = losses.distill_loss(logits[:n], ex.index, ex.teacher_logp)
+                loss = loss + (cfg.lam if cfg.grpo else 1.0) * ex.weight * token_loss.sum()
+                totals["crit"] += ex.weight * float(token_loss.detach().sum())
+                with torch.no_grad():  # Figure 7: |log p_T - log p_S| on sampled tokens in the top-K
+                    hit = ex.index == tokens[:n, None]
+                    student = losses.topk_with_tail(logits[:n], ex.index)
+                    gap = ((ex.teacher_logp - student)[:, :-1].abs() * hit).sum()
+                    totals["gap"] += ex.weight * float(gap)
+                    totals["gap_weight"] += ex.weight * float(hit.sum())
+        if backward and torch.is_tensor(loss) and loss.requires_grad:
+            loss.backward()
+    totals["teacher_gap"] = totals.pop("gap") / max(totals.pop("gap_weight"), 1e-12)
+    return totals
+
+
+def rollout_stats(rollouts: list[Rollout]) -> dict:
+    ok = [r for r in rollouts if r.valid]
+    n = len(ok) or 1
+    return {
+        "score": sum(r.score for r in ok) / n, "reward": sum(r.reward for r in ok) / n,
+        "turns": sum(r.n_turns for r in ok) / n, "failed": len(rollouts) - len(ok),
+        "violations": sum(r.status == "violation" for r in ok) / n, "capped": sum(r.status == "cap" for r in ok) / n,
+        "sim_errors": sum(bool(t.sim_errors) for r in ok for t in r.turns) / max(1, sum(r.n_turns for r in ok)),
+    }
+
+
+def train(cfg: Config) -> Path:
+    out = Path(cfg.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "config.json").write_text(json.dumps(cfg.to_dict(), indent=2))
+    torch.manual_seed(cfg.seed)
+    rng = random.Random(cfg.seed)
+    users = load(Path(cfg.data_dir) / "train.jsonl")
+    monitor = get_task(cfg.task).monitor_subset(load(Path(cfg.data_dir) / "test.jsonl"))
+    user, judge = make_backend(cfg)
+    policy = make_policy(cfg)
+    ref_model = None
+    if cfg.kl_coef and cfg.grpo:
+        ref_model = AutoModelForCausalLM.from_pretrained(cfg.model, dtype=getattr(torch, cfg.dtype))
+        ref_model.to(cfg.ref_device).eval().requires_grad_(False)
+    opt = MasterAdamW(policy.model.parameters(), cfg.lr, cfg.weight_decay, grad_clip=cfg.grad_clip)
+    rcfg = rollout_config(cfg)
+    metrics_file = open(out / "metrics.jsonl", "w")
+    order: list[int] = []
+
+    def evaluate_monitor(step: int) -> None:
+        jobs = [(x, assign_controls(cfg.seed, x.uid, "monitor", cfg.cooperative)) for x in monitor]
+        stats = rollout_stats(collect(policy, user, judge, jobs, rcfg, cfg.seed))
+        metrics_file.write(json.dumps({"step": step, "monitor": stats}) + "\n")
+        metrics_file.flush()
+        log.info("step %d monitor score %.3f turns %.2f", step, stats["score"], stats["turns"])
+
+    if cfg.eval_every:
+        evaluate_monitor(0)
+    for step in range(1, cfg.steps + 1):
+        t0 = time.time()
+        while len(order) < cfg.users_per_step:
+            order += rng.sample(range(len(users)), len(users))
+        batch, order = order[:cfg.users_per_step], order[cfg.users_per_step:]
+        jobs = [(users[i], assign_controls(cfg.seed, users[i].uid, f"step{step}", cfg.cooperative))
+                for i in batch for _ in range(cfg.group_size)]
+        rollouts = collect(policy, user, judge, jobs, rcfg, cfg.seed + 1000 * step)
+        t1 = time.time()
+        groups = [rollouts[g:g + cfg.group_size] for g in range(0, len(rollouts), cfg.group_size)]
+        examples, where = build_examples(policy, groups)
+        critiques = {}
+        if cfg.method in VARIANTS:
+            critiques = attach_teacher(policy, rollouts, examples, where, cfg, cfg.method)
+        t2 = time.time()
+        stats = compute_loss(policy, ref_model, examples, cfg)
+        stats["grad_norm"] = opt.step()
+        row = {"step": step, **rollout_stats(rollouts), **stats,
+               "t_rollout": t1 - t0, "t_critique": t2 - t1, "t_update": time.time() - t2}
+        metrics_file.write(json.dumps(row) + "\n")
+        metrics_file.flush()
+        log.info("step %d score %.3f turns %.2f crit %.4f gap %.3f (%.0fs)", step, row["score"], row["turns"],
+                 row["crit"], row["teacher_gap"], time.time() - t0)
+        write_jsonl(out / "rollouts" / f"step{step:04d}.jsonl", (
+            r.record(critiques=[critiques.get((i, t), "") for t in range(r.n_turns)])
+            for i, r in enumerate(rollouts)))
+        if cfg.eval_every and step % cfg.eval_every == 0:
+            evaluate_monitor(step)
+        if cfg.save_every and step % cfg.save_every == 0 and step != cfg.steps:
+            policy.save(str(out / f"checkpoint-{step}"))
+    policy.save(str(out / "final"))
+    metrics_file.close()
+    return out / "final"

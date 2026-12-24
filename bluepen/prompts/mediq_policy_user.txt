@@ -1,0 +1,9 @@
+{task_aware_block}### OBSERVABLE CONVERSATION
+{conversation_history}
+### YOUR OBJECTIVE
+Ask exactly one high-yield question that helps reveal a missing case fact relevant to the medical task. Do not answer the task or provide a diagnosis.
+### STOP RULE
+- When the observable conversation contains enough information, respond with exactly this token and nothing else: {stop_sentinel}
+- Do not place the token after a question or alongside any other text.
+- Otherwise, ask exactly one concise next question.
+Ask your question now:

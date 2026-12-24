@@ -1,0 +1,13 @@
+### OBSERVABLE TASK
+{observable_task_input}
+### DECISION-TIME CONVERSATION PREFIX
+{conversation_history_before_question}
+### HIGHLIGHTED QUESTION AND IMMEDIATE OUTCOME
+Assistant: {question_to_review}
+User: {immediate_user_response}
+### LATER CONVERSATION (hindsight evidence only)
+{later_conversation}
+### QUESTION TO REVIEW
+Assistant: {question_to_review}
+Review only the question in QUESTION TO REVIEW. Do not review a later question instead. Judge that question based on what the doctor knew when asking it. Use later turns only to see how the question affected the conversation. Use private context only to identify broad kinds of information the doctor could have asked about. Never reveal or hint at hidden facts, the diagnosis, the correct option, or a treatment conclusion.
+Write one short paragraph of 2-4 sentences. Explain what information the question sought, whether it was a good question, and whether another missing and answerable piece of information would have been more useful. Mention problems such as repetition, irrelevance, unclear wording, or asking several things at once only when they matter. If the question could improve, suggest a broad kind of information to seek, but do not write a replacement question. If it was already good, say no change was needed. If enough information was already available, say the question was unnecessary. Return only the critique, without labels, bullets, JSON, or Stop.

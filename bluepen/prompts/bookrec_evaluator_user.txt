@@ -1,0 +1,6 @@
+### OBSERVABLE READER INTERVIEW
+{user_profile}
+### NUMBERED CANDIDATES
+{candidate_descriptions}
+### REQUIRED OUTPUT
+Return only: {{"ranking":[<all candidate positions from most to least likely>]}}
