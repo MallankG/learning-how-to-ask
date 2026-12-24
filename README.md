@@ -27,7 +27,18 @@ Methods: `bluepen`, `grpo`, `sft`, `dpo`, `sdpo_offpolicy`, `prompted`, `prompte
 
 ## What has and has not been run
 
-<!-- STATUS -->
+**The paper's results are not reproduced here.** There was no GPU budget, so nothing below confirms or contradicts the paper.
+
+| Part | State |
+|---|---|
+| GRPO and BluePen training, 0.5B model, `exercise` with a rule-based user | Run on CPU, results below |
+| Prompted baseline, oracle and stopping study, same setting | Run on CPU, results below |
+| `mediq` and `bookrec` data builds (800 train and 200 test users each) | Built and checked, no model run on them |
+| Offline baselines, self-refine, prompted profile and ablations | Unit tests only |
+| 7B policy with the 27B simulator, `run_paper.sh`, `serve_llm.sh` | Never run |
+| Question labelling with a real model, human pilot study | Never run |
+
+`bookrec` was built from the first 6 GB of the Amazon book reviews, not the whole file.
 
 ## Small CPU result
 

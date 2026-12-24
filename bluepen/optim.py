@@ -36,6 +36,17 @@ class MasterAdamW:
         self.zero_grad()
         return norm
 
+    def state_dict(self) -> dict:
+        return {"master": [m.detach() for m in self.master], "opt": self.opt.state_dict()}
+
+    def load_state_dict(self, state: dict) -> None:
+        with torch.no_grad():
+            for p, m, saved in zip(self.params, self.master, state["master"], strict=True):
+                m.copy_(saved)
+                if m is not p:
+                    p.copy_(m)
+        self.opt.load_state_dict(state["opt"])
+
     def zero_grad(self) -> None:
         for p in [*self.params, *self.master]:
             p.grad = None

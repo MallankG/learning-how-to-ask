@@ -53,6 +53,7 @@ class Config:
     critique_tokens: int = 160
     eval_every: int = 5
     save_every: int = 25
+    state_every: int = 0  # save a resumable training state every N steps (about 12 bytes per parameter)
     # Section 6 study: self-distillation without GRPO, with or without the stop tokens.
     grpo: bool = True
     distill_stop: bool = False

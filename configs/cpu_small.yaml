@@ -22,6 +22,7 @@ lr: 5.0e-6  # 2e-5 made GRPO collapse into repeated text by step 12
 critique_tokens: 64
 eval_every: 0
 save_every: 0
+state_every: 2  # so a killed run continues where it was
 offline_lr: 1.0e-5
 eval_runs: 3
 eval_users: 40

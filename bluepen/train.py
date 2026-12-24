@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import random
 import time
 from dataclasses import dataclass
@@ -149,6 +150,27 @@ def rollout_stats(rollouts: list[Rollout]) -> dict:
     }
 
 
+def save_state(path: Path, cfg: Config, step: int, opt: MasterAdamW, rng: random.Random, order: list[int]) -> None:
+    """Write everything needed to continue after `step`. A crash mid-write keeps the previous state."""
+    tmp = path.with_suffix(".tmp")
+    torch.save({"config": cfg.to_dict(), "step": step, "opt": opt.state_dict(), "order": order,
+                "rng": rng.getstate(), "torch_rng": torch.get_rng_state(),
+                "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []}, tmp)
+    os.replace(tmp, path)
+
+
+def load_state(path: Path, cfg: Config, opt: MasterAdamW, rng: random.Random) -> tuple[int, list[int]]:
+    state = torch.load(path, map_location="cpu", mmap=True, weights_only=True)
+    if state["config"] != cfg.to_dict():
+        raise ValueError(f"{path} was written with different settings; delete it or use another out_dir")
+    opt.load_state_dict(state["opt"])
+    rng.setstate(state["rng"])
+    torch.set_rng_state(state["torch_rng"].clone())
+    if state["cuda_rng"]:
+        torch.cuda.set_rng_state_all(state["cuda_rng"])
+    return state["step"], list(state["order"])
+
+
 def train(cfg: Config) -> Path:
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -165,8 +187,15 @@ def train(cfg: Config) -> Path:
         ref_model.to(cfg.ref_device).eval().requires_grad_(False)
     opt = MasterAdamW(policy.model.parameters(), cfg.lr, cfg.weight_decay, grad_clip=cfg.grad_clip)
     rcfg = rollout_config(cfg)
-    metrics_file = open(out / "metrics.jsonl", "w")
     order: list[int] = []
+    done, state_path, metrics_path = 0, out / "state.pt", out / "metrics.jsonl"
+    kept: list[str] = []
+    if cfg.state_every and state_path.exists():
+        done, order = load_state(state_path, cfg, opt, rng)
+        kept = [x for x in metrics_path.read_text().splitlines() if json.loads(x)["step"] <= done]
+        log.info("resuming after step %d", done)
+    metrics_file = open(metrics_path, "w")
+    metrics_file.writelines(x + "\n" for x in kept)
 
     def evaluate_monitor(step: int) -> None:
         jobs = [(x, assign_controls(cfg.seed, x.uid, "monitor", cfg.cooperative)) for x in monitor]
@@ -175,9 +204,9 @@ def train(cfg: Config) -> Path:
         metrics_file.flush()
         log.info("step %d monitor score %.3f turns %.2f", step, stats["score"], stats["turns"])
 
-    if cfg.eval_every:
+    if cfg.eval_every and not done:
         evaluate_monitor(0)
-    for step in range(1, cfg.steps + 1):
+    for step in range(done + 1, cfg.steps + 1):
         t0 = time.time()
         while len(order) < cfg.users_per_step:
             order += rng.sample(range(len(users)), len(users))
@@ -207,6 +236,9 @@ def train(cfg: Config) -> Path:
             evaluate_monitor(step)
         if cfg.save_every and step % cfg.save_every == 0 and step != cfg.steps:
             policy.save(str(out / f"checkpoint-{step}"))
+        if cfg.state_every and step % cfg.state_every == 0 and step != cfg.steps:
+            save_state(state_path, cfg, step, opt, rng, order)
     policy.save(str(out / "final"))
+    state_path.unlink(missing_ok=True)
     metrics_file.close()
     return out / "final"
