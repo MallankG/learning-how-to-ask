@@ -33,6 +33,7 @@ def test_reward_shaping():
     assert shaped_reward(0.8, 15, False) == pytest.approx(0.74)
     assert shaped_reward(0.8, 20, False) == pytest.approx(0.8 - 0.16 - 0.20)
     assert shaped_reward(0.8, 3, True) == 0.0
+    assert shaped_reward(0.8, 8, False, cap=8, cap_penalty=0.0) == 0.8
 
 
 def test_topk_tail_is_a_distribution_and_tail_is_exact():

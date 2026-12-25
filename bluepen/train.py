@@ -42,7 +42,8 @@ class TurnExample(Sample):
 
 
 def rollout_config(cfg: Config) -> RolloutConfig:
-    return RolloutConfig(cfg.max_turns, cfg.max_new_tokens, cfg.token_budget, cfg.temperature, cfg.workers)
+    return RolloutConfig(cfg.max_turns, cfg.max_new_tokens, cfg.token_budget, cfg.temperature, cfg.workers,
+                         cfg.cap_penalty)
 
 
 def make_policy(cfg: Config, trainable: bool = True, checkpoint: str | None = None) -> Policy:
@@ -233,8 +234,8 @@ def train(cfg: Config) -> Path:
                "t_rollout": t1 - t0, "t_critique": t2 - t1, "t_update": time.time() - t2}
         metrics_file.write(json.dumps(row) + "\n")
         metrics_file.flush()
-        log.info("step %d score %.3f turns %.2f crit %.4f gap %.3f (%.0fs)", step, row["score"], row["turns"],
-                 row["crit"], row["teacher_gap"], time.time() - t0)
+        log.info("step %d score %.3f reward %.3f turns %.2f crit %.4f gap %.3f (%.0fs)", step, row["score"], row["reward"],
+                 row["turns"], row["crit"], row["teacher_gap"], time.time() - t0)
         write_jsonl(out / "rollouts" / f"step{step:04d}.jsonl", (
             r.record(critiques=[critiques.get((i, t), "") for t in range(r.n_turns)])
             for i, r in enumerate(rollouts)))

@@ -42,6 +42,7 @@ class Config:
     users_per_step: int = 8
     group_size: int = 8
     max_turns: int = 20
+    cap_penalty: float = 0.20  # reward lost by running into max_turns
     max_new_tokens: int = 128
     token_budget: int = 4096
     temperature: float = 0.7

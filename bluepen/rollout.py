@@ -21,13 +21,14 @@ class RolloutConfig:
     token_budget: int = 4096
     temperature: float = 0.7
     workers: int = 64
+    cap_penalty: float = 0.20
 
 
-def shaped_reward(score: float, n_turns: int, violation: bool, cap: int = 20) -> float:
+def shaped_reward(score: float, n_turns: int, violation: bool, cap: int = 20, cap_penalty: float = 0.20) -> float:
     """Section 4.2: length penalty after turn 12, cap penalty, and zero for a protocol violation."""
     if violation:
         return 0.0
-    return score - min(0.02 * max(n_turns - 12, 0), 0.16) - 0.20 * (n_turns >= cap)
+    return score - min(0.02 * max(n_turns - 12, 0), 0.16) - cap_penalty * (n_turns >= cap)
 
 
 Proposer = Callable[[list[Rollout]], list[list[int]]]
@@ -82,7 +83,7 @@ def score(rollouts: list[Rollout], judge: ChatLLM, cfg: RolloutConfig) -> None:
             continue
         r.score, metrics = res
         r.metrics.update(metrics)
-        r.reward = shaped_reward(r.score, r.n_turns, r.status == "violation", cfg.max_turns)
+        r.reward = shaped_reward(r.score, r.n_turns, r.status == "violation", cfg.max_turns, cfg.cap_penalty)
 
 
 def collect(policy: Policy, user, judge: ChatLLM, jobs: list[tuple[Instance, Controls]], cfg: RolloutConfig,

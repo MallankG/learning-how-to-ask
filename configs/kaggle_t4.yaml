@@ -17,6 +17,9 @@ steps: 20
 users_per_step: 8
 group_size: 4
 max_turns: 8
+# The untrained 0.5B model runs into this short cap 95% of the time. With the paper's 0.20 penalty for that,
+# asking nothing at all earned more reward than asking, and training found it within one step.
+cap_penalty: 0.0
 max_new_tokens: 64
 token_budget: 2048
 lr: 5.0e-6
