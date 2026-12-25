@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import random
 import re
 
 from ..llm import ChatLLM, LLMError
 from ..prompting import fill, render_history
 from ..schema import Instance, Turn
+
+log = logging.getLogger(__name__)
 
 PRIMARY_METRIC = "score"
 
@@ -165,10 +168,14 @@ def write_backstory(llm: ChatLLM, uid: str, core: dict, seed: int, attempts: int
         text = llm.chat([{"role": "user", "content": BACKSTORY_PROMPT.format(**shown)}],
                         temperature=0.9, max_tokens=700, seed=seed + i).strip()
         if BANNED.search(text):
+            log.info("%s: backstory rejected, banned word %r", uid, BANNED.search(text).group())
             continue
         inst = _instance(uid, core, text)
-        if evaluate_oracle(llm, inst)[1]["labels"] == want:
+        got = evaluate_oracle(llm, inst)[1]["labels"]
+        if got == want:
             return inst
+        log.info("%s: backstory rejected, misread %s", uid,
+                 {k: f"wanted {want[k]}, read {got[k]}" for k in want if got[k] != want[k]})
     return None
 
 
