@@ -1,0 +1,54 @@
+{
+  "task": "exercise",
+  "metric": "gold probability",
+  "n_users": 40,
+  "methods": {
+    "prompted": {
+      "score": 0.18755833333333335,
+      "score_std": 0.0173086743667253,
+      "n_runs": 3,
+      "n_conversations": 120,
+      "n_failed": 0,
+      "turns": 7.599999999999999,
+      "turns_std": 0.050000000000000266
+    },
+    "grpo": {
+      "score": 0.2484500000000001,
+      "score_std": 0.006062177826491061,
+      "n_runs": 3,
+      "n_conversations": 120,
+      "n_failed": 0,
+      "turns": 8.0,
+      "turns_std": 0.0
+    },
+    "bluepen": {
+      "score": 0.2854500000000001,
+      "score_std": 0.03107865022809063,
+      "n_runs": 3,
+      "n_conversations": 120,
+      "n_failed": 0,
+      "turns": 6.691666666666666,
+      "turns_std": 0.028867513459481187
+    },
+    "oracle": {
+      "score": 1.0,
+      "score_std": 0.0,
+      "n_runs": 3,
+      "n_conversations": 120,
+      "n_failed": 0
+    }
+  },
+  "test": {
+    "method": "bluepen",
+    "baseline": "grpo",
+    "n": 40,
+    "diff": 0.037,
+    "t": 2.43750463672342,
+    "p": 0.009725337472281891,
+    "ci95": [
+      0.006296647516551131,
+      0.06770335248344886
+    ],
+    "significant": true
+  }
+}

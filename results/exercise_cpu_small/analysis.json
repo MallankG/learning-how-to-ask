@@ -1,0 +1,67 @@
+{
+  "bundling_source": "rule-based approximation (not the paper's annotator)",
+  "methods": {
+    "prompted": {
+      "lexical_diversity_bits": -0.009357879494571897,
+      "tokens_per_question": 20.43092105263158,
+      "bundled_turns": 0.17543859649122806,
+      "question_types": null
+    },
+    "grpo": {
+      "lexical_diversity_bits": 0.006806938422272606,
+      "tokens_per_question": 23.675,
+      "bundled_turns": 0.15208333333333332,
+      "question_types": null
+    },
+    "bluepen": {
+      "lexical_diversity_bits": 0.006057692303343213,
+      "tokens_per_question": 18.843088418430884,
+      "bundled_turns": 0.5242839352428393,
+      "question_types": null
+    }
+  },
+  "tests": {
+    "lexical_diversity": {
+      "grpo": {
+        "n_users": 40,
+        "statistic": 0.47375,
+        "p": 0.6871062578748425,
+        "p_holm": 0.6871062578748425
+      },
+      "prompted": {
+        "n_users": 35,
+        "statistic": 0.5322448979591837,
+        "p": 0.26745465090698184,
+        "p_holm": 0.5349093018139637
+      }
+    },
+    "length": {
+      "grpo": {
+        "n_users": 40,
+        "statistic": 0.7886805555555556,
+        "p": 1.999960000799984e-05,
+        "p_holm": 3.999920001599968e-05
+      },
+      "prompted": {
+        "n_users": 35,
+        "statistic": 0.5602721088435374,
+        "p": 0.06679866402671947,
+        "p_holm": 0.06679866402671947
+      }
+    },
+    "bundling": {
+      "grpo": {
+        "n_users": 40,
+        "statistic": 0.24697916666666667,
+        "p": 1.0,
+        "p_holm": 1.0
+      },
+      "prompted": {
+        "n_users": 35,
+        "statistic": 0.26439909297052155,
+        "p": 1.0,
+        "p_holm": 1.0
+      }
+    }
+  }
+}

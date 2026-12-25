@@ -42,7 +42,24 @@ Methods: `bluepen`, `grpo`, `sft`, `dpo`, `sdpo_offpolicy`, `prompted`, `prompte
 
 ## Small CPU result
 
-<!-- RESULTS -->
+Qwen2.5-0.5B, 12 training steps with 12 conversations each, a rule-based user, 40 unseen users, 3 test runs. Score is the probability given to the right exercise strategy, times 100.
+
+| Method | Score | Questions asked |
+|---|---|---|
+| Untrained model | 18.8 | 7.6 |
+| GRPO | 24.9 | 8.0 (the limit) |
+| BluePen | 28.6 | 6.7 |
+| Given the hidden information | 100 | n/a |
+
+**Do not read this as "BluePen beats GRPO".**
+
+- Both trained models mostly learned one thing: ask about health. They found out whether the user has a physical limitation in 95 to 97% of conversations (31% untrained), and the other four useful facts in 5% or fewer.
+- BluePen's lead comes from 6 of the 40 users. It tied GRPO on 28 and was at most 2 points lower on 5. The one-sided paired t-test gives p = 0.0097, but it only covers which users were tested. Each method was trained once, and a second training run could reverse the order.
+- About a third of BluePen's questions repeat an earlier one word for word (a fifth for GRPO).
+- BluePen chose to stop in a third of conversations. GRPO never did. The stopping study covers only 14 BluePen conversations, too few to conclude anything.
+- A first try at learning rate 2e-5 made GRPO repeat the same text. I stopped it after 13 of 16 planned steps and trained both methods at 5e-6 for 12 steps instead. Its logs are in `first_try_lr2e-5/`.
+
+All transcripts and tables are in [`results/exercise_cpu_small`](results/exercise_cpu_small).
 
 ## Setup
 
@@ -94,7 +111,10 @@ These are choices made here, and they could move the numbers:
 
 ## What I learned
 
-<!-- LEARNED -->
+- **A good average can hide a narrow skill.** Both models scored higher by finding one easy, valuable question. Counting which facts each method uncovered showed this; the score did not.
+- **The critic has to be good.** In the critiques I read, the 0.5B model praised nearly every question, even absurd ones. BluePen's extra signal is only as useful as those critiques, so a model this small is a weak test of the idea.
+- **Check transcripts during training, not only the score.** The collapse at the higher learning rate was obvious in the conversations and hidden in the noisy scores.
+- **Save resumable state early.** One shutdown cost seven training steps.
 
 ## Data
 
