@@ -9,6 +9,7 @@ prev=$(find /kaggle/input -type d -path '*repo/results' 2>/dev/null | head -n 1)
 [ -n "$prev" ] && cp -r "$(dirname "$prev")"/{data,runs,results} . && echo "resuming from $prev"
 
 pip install -q uv 2>&1 | tail -n 1
+pip install -q transformers==5.27.1 2>&1 | tail -n 1  # older versions copy the whole cache at every token
 uv venv -q /tmp/v && uv pip install -q --python /tmp/v/bin/python vllm  # its own venv: versions clash with Kaggle's
 
 if [ ! -f data/bookrec/train.jsonl ]; then  # CPU only, so it runs beside the first experiments
