@@ -18,7 +18,7 @@ class LLMError(RuntimeError):
 
 class ChatLLM(Protocol):
     def chat(self, messages: Messages, *, temperature: float = 0.0, max_tokens: int = 512,
-             seed: int | None = None) -> str: ...
+             seed: int | None = None, schema: dict | None = None) -> str: ...
 
 
 class OpenAIChat:
@@ -33,11 +33,13 @@ class OpenAIChat:
             limits=httpx.Limits(max_connections=512, max_keepalive_connections=512),
         )
 
-    def chat(self, messages, *, temperature=0.0, max_tokens=512, seed=None) -> str:
+    def chat(self, messages, *, temperature=0.0, max_tokens=512, seed=None, schema=None) -> str:
         body = {"model": self.model, "messages": messages, "temperature": temperature,
                 "max_tokens": max_tokens}
         if seed is not None:
             body["seed"] = seed
+        if schema is not None:  # constrained decoding
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
         if self.disable_thinking:
             # Qwen3.x thinks by default; the paper's prompts forbid reasoning output.
             body["chat_template_kwargs"] = {"enable_thinking": False}

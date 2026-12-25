@@ -198,7 +198,8 @@ def test_judge_ignores_what_the_assistant_says(people):
 
 def test_two_step_user_answers_only_permitted_requests():
     one = Controls(3, 1, 1, 1)  # one request (the second), one fact
-    llm = FakeLLM(['["any injuries", "quiet places"]', 'Support: ["I like quiet places"]\nResponse: I do.'])
+    llm = FakeLLM(['{"requests": ["any injuries", "quiet places"]}',
+                   '{"support": ["I like quiet places", ""], "response": "I do."}'])
     t = TwoStepUser(llm).reply(INST, one, [Turn("Q1?", "A1")], QUESTION)
     assert (t.answer, t.sim_errors, t.sim_attempts) == ("I do.", [], 1)
     prompt = llm.calls[1][0][1]["content"]
@@ -206,8 +207,8 @@ def test_two_step_user_answers_only_permitted_requests():
 
 
 def test_two_step_user_enforces_limits_and_recovers():
-    bad = 'Support: ["My knee hurts", "I like quiet places", "I own a boat"]\nResponse: ' + "word " * 90
-    llm = FakeLLM(["no list", bad, 'Support: []\nResponse: I am not sure.'])
+    bad = json.dumps({"support": ["My knee hurts", "I like quiet places", "I own a boat"], "response": "word " * 90})
+    llm = FakeLLM(["no list", bad, '{"support": [], "response": "I am not sure."}'])
     t = TwoStepUser(llm).reply(INST, Controls(0, 1, 3, 0), [], QUESTION)
     assert t.answer == "I am not sure." and t.sim_attempts == 2
     feedback = llm.calls[2][0][-1]["content"]

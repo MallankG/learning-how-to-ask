@@ -205,7 +205,7 @@ commas are separate. Copy a short phrase from the message for each one.
 
 Message: {question}
 
-Answer with a JSON list of strings and nothing else."""
+Answer as JSON: {{"requests": ["...", "..."]}}"""
 FACTS_SYSTEM = """You are {role}. You may use only the hidden facts, never guesses or outside knowledge.
 
 HIDDEN FACTS
@@ -215,12 +215,16 @@ REPLY_PROMPT = """CONVERSATION SO FAR
 
 Answer only this part of the last message: {requests}
 {detail}
-Use at most {facts} from the hidden facts, and at most {words} words. If the hidden facts do not answer it, say \
+Use at most {facts} from the hidden facts. Be brief: {words} words at the very most. If the hidden facts do not answer it, say \
 naturally that you don't know. Speak in the first person and never mention hidden facts.
 
-Write exactly two lines:
-Support: a JSON list with an exact quote from the hidden facts for each fact you use, or [] if they do not answer it
-Response: what you say"""
+Answer as JSON: {{"support": [an exact quote from the hidden facts for each fact you use, or nothing if they do \
+not answer it], "response": "what you say"}}"""
+STRINGS = {"type": "array", "items": {"type": "string"}}
+
+
+def _object(**properties) -> dict:
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
 class TwoStepUser:
@@ -234,12 +238,12 @@ class TwoStepUser:
 
     def requests(self, question: str, seed: int) -> list[str]:
         raw = self.llm.chat([{"role": "user", "content": SPLIT_PROMPT.format(question=question)}],
-                            temperature=0.0, max_tokens=160, seed=seed)
+                            temperature=0.0, max_tokens=160, seed=seed,
+                            schema=_object(requests={**STRINGS, "minItems": 1, "maxItems": 6}))
         try:
-            found = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
-            found = [x.strip() for x in found if isinstance(x, str) and x.strip()]
-        except ValueError:
-            found = []
+            found = [x.strip() for x in json.loads(raw)["requests"] if x.strip()]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            found = []  # cut off or malformed: treat the message as one request
         return found or [question]
 
     def reply(self, inst: Instance, controls: Controls, turns: list[Turn], question: str, seed: int = 0) -> Turn:
@@ -255,33 +259,32 @@ class TwoStepUser:
             facts="every fact that answers it" if budget is None else f"{budget} fact{'s' * (budget > 1)}")
         messages = [{"role": "system", "content": FACTS_SYSTEM.format(role=ROLES[inst.task], hidden=inst.hidden)},
                     {"role": "user", "content": prompt}]
+        schema = _object(support={**STRINGS, "maxItems": budget or 6}, response={"type": "string"})
         errors, response, source = [], "", f" {_normalise(inst.hidden)} "
         for attempt in range(1, self.attempts + 1):
-            raw = self.llm.chat(messages, temperature=self.temperature, max_tokens=260, seed=base + attempt)
+            raw = self.llm.chat(messages, temperature=self.temperature, max_tokens=260, seed=base + attempt,
+                                schema=schema)
             errors, said = self.check(raw, source, budget, words)
             response = said or response
             if not errors:
                 break
             messages = messages[:2] + [{"role": "assistant", "content": raw}, {"role": "user", "content":
-                "Problems:\n- " + "\n- ".join(errors) + "\nWrite both lines again, corrected."}]
+                "Problems:\n- " + "\n- ".join(errors) + "\nWrite the JSON again, corrected."}]
         return Turn(question, response or "I'm not sure about that.", sim_errors=errors, sim_attempts=attempt)
 
     @staticmethod
     def check(raw: str, source: str, budget: int | None, words: int) -> tuple[list[str], str]:
-        head, mark, said = raw.partition("Response:")
-        said = " ".join(said.split())
-        if not mark or not said:
-            return ["the Response line is missing"], ""
         try:
-            support = json.loads(head[head.index("["): head.rindex("]") + 1])
-            if not all(isinstance(s, str) for s in support):
-                raise ValueError
-        except ValueError:
-            return ["Support must be a JSON list of strings"], said
+            reply = json.loads(raw)
+            said, support = " ".join(reply["response"].split()), [s for s in reply["support"] if s.strip()]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return ["the output is not the requested JSON"], ""
+        if not said:
+            return ["the response is empty"], ""
         errors = [f'"{s[:80]}" is not an exact quote from the hidden facts' for s in support
                   if f" {_normalise(s)} " not in source or len(_normalise(s).split()) < 2]
         if budget is not None and len(support) > budget:
             errors.append(f"use at most {budget} fact(s), you used {len(support)}")
         if count_words(said) > words:
-            errors.append(f"the Response has {count_words(said)} words, the limit is {words}")
+            errors.append(f"the response has {count_words(said)} words, the limit is {words}")
         return errors, said
