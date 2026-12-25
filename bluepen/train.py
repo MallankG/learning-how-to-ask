@@ -47,7 +47,7 @@ def rollout_config(cfg: Config) -> RolloutConfig:
 
 def make_policy(cfg: Config, trainable: bool = True, checkpoint: str | None = None) -> Policy:
     return Policy(cfg.model, cfg.device, cfg.dtype, cfg.gen_batch, cfg.lora, checkpoint, trainable,
-                  cfg.gradient_checkpointing and trainable)
+                  cfg.gradient_checkpointing and trainable, cfg.amp)
 
 
 def build_examples(policy: Policy, groups: list[list[Rollout]]) -> tuple[list[TurnExample], dict]:
@@ -96,7 +96,9 @@ def attach_teacher(policy: Policy, rollouts: list[Rollout], examples: list[TurnE
             jobs[j][0].weight = w
     for batch in microbatches(jobs, cfg.micro_batch, cfg.micro_tokens,
                               lambda j: len(j[1].prompt) + len(j[1].response)):
-        for (ex, _), logits in zip(batch, policy.response_logits([s for _, s in batch])):
+        with policy.autocast():
+            teacher = policy.response_logits([s for _, s in batch])
+        for (ex, _), logits in zip(batch, teacher):
             ex.index, ex.teacher_logp = losses.teacher_target(logits, cfg.top_k)
         release_memory()
     return critiques

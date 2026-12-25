@@ -128,7 +128,7 @@ def policy():
         vocab_size=258, hidden_size=32, intermediate_size=48, num_hidden_layers=2, num_attention_heads=2,
         num_key_value_heads=1, max_position_embeddings=16384)).eval()
     p = Policy.__new__(Policy)
-    p.checkpointing = False
+    p.checkpointing = p.amp = False
     p.tok, p.model, p.device, p.gen_batch, p.eot, p.lora = CharTokenizer(), model, "cpu", 8, 1, False
     return p
 

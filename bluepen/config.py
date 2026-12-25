@@ -21,6 +21,7 @@ class Config:
     ref_device: str = "cuda:0"
     dtype: str = "bfloat16"
     lora: dict | None = None
+    amp: bool = False  # fp16 autocast for generation and teacher passes, for GPUs without bf16
     gradient_checkpointing: bool = True
     gen_batch: int = 64
     micro_batch: int = 8

@@ -51,7 +51,7 @@ def flatten(items: list) -> list:
 class Policy:
     def __init__(self, name: str, device: str = "cpu", dtype: str = "bfloat16", gen_batch: int = 64,
                  lora: dict | None = None, checkpoint: str | None = None, trainable: bool = False,
-                 gradient_checkpointing: bool = False):
+                 gradient_checkpointing: bool = False, amp: bool = False):
         self.tok = AutoTokenizer.from_pretrained(name)
         if self.tok.pad_token_id is None:
             self.tok.pad_token = self.tok.eos_token
@@ -72,7 +72,7 @@ class Policy:
         if not isinstance(self.eot, int) or self.eot == self.tok.unk_token_id:
             self.eot = self.tok.eos_token_id
         self.model.eval()  # Qwen has no dropout; eval mode keeps teacher and student comparable
-        self.checkpointing = gradient_checkpointing
+        self.checkpointing, self.amp = gradient_checkpointing, amp
         if gradient_checkpointing:
             self.model.gradient_checkpointing_enable({"use_reentrant": False})
             self.model.enable_input_require_grads()
@@ -88,6 +88,10 @@ class Policy:
     def content_length(self, ids: list[int]) -> int:
         """Number of tokens before the end-of-turn marker."""
         return len(ids) - 1 if ids and ids[-1] == self.eot else len(ids)
+
+    def autocast(self):
+        """fp16 for passes without gradients, when `amp` is set. Training passes keep the model's own dtype."""
+        return torch.autocast("cuda", torch.float16) if self.amp else contextlib.nullcontext()
 
     # ------------------------------------------------------------------ generation
     @torch.no_grad()
@@ -105,10 +109,11 @@ class Policy:
                 mask[row, width - len(prompts[i]):] = 1
             sampling = {"do_sample": True, "temperature": temperature, "top_p": 1.0, "top_k": 0} \
                 if temperature > 0 else {"do_sample": False, "temperature": None, "top_p": None, "top_k": None}
-            gen = self.model.generate(
-                input_ids=ids.to(self.device), attention_mask=mask.to(self.device),
-                max_new_tokens=max_new_tokens, eos_token_id=self.eot, pad_token_id=self.tok.pad_token_id,
-                repetition_penalty=1.0, **sampling)[:, width:].tolist()
+            with self.autocast():
+                gen = self.model.generate(
+                    input_ids=ids.to(self.device), attention_mask=mask.to(self.device),
+                    max_new_tokens=max_new_tokens, eos_token_id=self.eot, pad_token_id=self.tok.pad_token_id,
+                    repetition_penalty=1.0, **sampling)[:, width:].tolist()
             for row, i in enumerate(idx):
                 seq = gen[row]
                 out[i] = seq[: seq.index(self.eot) + 1] if self.eot in seq else seq
