@@ -128,6 +128,7 @@ def policy():
         vocab_size=258, hidden_size=32, intermediate_size=48, num_hidden_layers=2, num_attention_heads=2,
         num_key_value_heads=1, max_position_embeddings=16384)).eval()
     p = Policy.__new__(Policy)
+    p.checkpointing = False
     p.tok, p.model, p.device, p.gen_batch, p.eot, p.lora = CharTokenizer(), model, "cpu", 8, 1, False
     return p
 
@@ -204,6 +205,22 @@ def test_microbatching_does_not_change_gradients(policy):
         compute_loss(policy, None, examples, Config(micro_batch=size))
         grads.append(torch.cat([p.grad.flatten() for p in policy.model.parameters() if p.grad is not None]))
     assert grads[0] == pytest.approx(grads[1], abs=1e-5)
+
+
+def test_gradient_checkpointing_is_active_and_exact(policy):
+    examples, _ = build_examples(policy, [[make_rollout(policy, ["One?"], 1.0), make_rollout(policy, ["Two?"], 0.2)]])
+    calls = []
+    policy.model.model.layers[0].self_attn.register_forward_hook(lambda *_: calls.append(1))
+    grads = []
+    for policy.checkpointing in (False, True):
+        if policy.checkpointing:
+            policy.model.gradient_checkpointing_enable({"use_reentrant": False})
+        policy.model.zero_grad()
+        calls.clear()
+        compute_loss(policy, None, examples, Config(micro_batch=8))
+        grads.append((len(calls), torch.cat([p.grad.flatten() for p in policy.model.parameters() if p.grad is not None])))
+    assert (grads[0][0], grads[1][0]) == (1, 2)  # the layer runs again in the backward pass
+    assert grads[0][1] == pytest.approx(grads[1][1], abs=1e-6)
 
 
 def test_microbatches_cover_everything_within_budget():

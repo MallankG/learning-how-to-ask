@@ -72,6 +72,7 @@ class Policy:
         if not isinstance(self.eot, int) or self.eot == self.tok.unk_token_id:
             self.eot = self.tok.eos_token_id
         self.model.eval()  # Qwen has no dropout; eval mode keeps teacher and student comparable
+        self.checkpointing = gradient_checkpointing
         if gradient_checkpointing:
             self.model.gradient_checkpointing_enable({"use_reentrant": False})
             self.model.enable_input_require_grads()
@@ -122,6 +123,8 @@ class Policy:
         """
         packs = [x if isinstance(x, list) else [x] for x in items]
         model = model or self.model
+        if model is self.model and self.checkpointing:  # transformers checkpoints only in training mode
+            model.train(torch.is_grad_enabled())
         base = model.get_base_model() if hasattr(model, "get_base_model") else model
         device = next(base.parameters()).device
         width = max(pack_length(p) for p in packs)
