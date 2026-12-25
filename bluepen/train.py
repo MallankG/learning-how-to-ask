@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import torch
+from torch.utils.checkpoint import checkpoint
 from transformers import AutoModelForCausalLM
 
 from . import losses
@@ -116,13 +117,16 @@ def compute_loss(policy: Policy, ref_model, examples: list[TurnExample], cfg: Co
             tokens = torch.tensor(ex.response, device=logits.device)
             if cfg.grpo:
                 ref_logits = None if ref_logits is None else ref_logits.to(logits.device)
-                pg, kl, ent = losses.grpo_terms(logits, tokens, ex.advantage, ref_logits)
+                # Recomputed in the backward pass: vocabulary-sized intermediates would fill a small GPU.
+                pg, kl, ent = checkpoint(losses.grpo_terms, logits, tokens, ex.advantage, ref_logits,
+                                         use_reentrant=False)
                 loss = loss + (pg + cfg.kl_coef * kl - cfg.entropy_coef * ent) / n_tokens
                 for k, v in (("pg", pg), ("kl", kl), ("entropy", ent)):
                     totals[k] += float(v.detach()) / n_tokens
             if ex.index is not None and ex.weight:
                 n = len(ex.index)
-                token_loss = losses.distill_loss(logits[:n], ex.index, ex.teacher_logp)
+                token_loss = checkpoint(losses.distill_loss, logits[:n], ex.index, ex.teacher_logp,
+                                        use_reentrant=False)
                 loss = loss + (cfg.lam if cfg.grpo else 1.0) * ex.weight * token_loss.sum()
                 totals["crit"] += ex.weight * float(token_loss.detach().sum())
                 with torch.no_grad():  # Figure 7: |log p_T - log p_S| on sampled tokens in the top-K
