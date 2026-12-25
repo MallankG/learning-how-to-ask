@@ -10,8 +10,16 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers.integrations import sdpa_attention
 
 from . import STOP
+
+
+def avoid_slow_attention(device: str) -> None:
+    """Without padding, transformers asks torch for grouped-query attention, which only flash attention and
+    the slow quadratic-memory kernel support. A T4 has no flash attention, so repeat the keys instead."""
+    if str(device).startswith("cuda") and torch.cuda.get_device_capability(device) < (8, 0):
+        sdpa_attention.use_gqa_in_sdpa = lambda *args, **kwargs: False
 
 
 @dataclass
@@ -52,6 +60,7 @@ class Policy:
     def __init__(self, name: str, device: str = "cpu", dtype: str = "bfloat16", gen_batch: int = 64,
                  lora: dict | None = None, checkpoint: str | None = None, trainable: bool = False,
                  gradient_checkpointing: bool = False, amp: bool = False):
+        avoid_slow_attention(device)
         self.tok = AutoTokenizer.from_pretrained(name)
         if self.tok.pad_token_id is None:
             self.tok.pad_token = self.tok.eos_token
