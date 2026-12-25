@@ -68,10 +68,10 @@ def do(task: str, method: str, seed: int, runs: int, extra: list[str], deadline:
 
 
 def serve(model: str, port: int = 8000) -> subprocess.Popen:
-    """Start the frozen LLM on the second GPU and wait until it answers."""
+    """Start the frozen LLM on the second GPU and wait until it answers. VLLM can name the executable."""
     log = open(ROOT / "llm.log", "w")
     server = subprocess.Popen(
-        ["vllm", "serve", model, "--port", str(port), "--dtype", "half", "--max-model-len", "8192",
+        [os.environ.get("VLLM", "vllm"), "serve", model, "--port", str(port), "--dtype", "half", "--max-model-len", "8192",
          "--gpu-memory-utilization", "0.92", "--enable-prefix-caching"],
         env={**os.environ, "CUDA_VISIBLE_DEVICES": "1"}, stdout=log, stderr=subprocess.STDOUT)
     for _ in range(180):
