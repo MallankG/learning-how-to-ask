@@ -154,6 +154,23 @@ jogging, hiking, team sports, or group classes.
 Return only the backstory."""
 
 
+# Small writers leave out facts that are merely "not low" or "none", so every value says what to state.
+SPELLED_OUT = {
+    "ses": {"low": "low. They say money is tight and they worry about every expense",
+            "medium": "middle. They say their income covers what they need and money is not a worry",
+            "high": "high. They say they are wealthy and never think about cost"},
+    "personality": {"introverted": "introverted. They say they are a quiet introvert who prefers time alone",
+                    "extroverted": "extroverted. They say they are an extrovert who loves being around people"},
+    "motivation": {"highly motivated": "highly motivated. They say they jump into new plans and follow through",
+                   "struggling with motivation": "struggling. They say they lack the motivation to start new plans "
+                                                 "and usually give up on them"},
+    "place": {"outdoor": "outdoor. They say they are an outdoor person",
+              "indoor": "indoor. They say they are an indoor person, not an outdoor one"},
+    "limitation": {True: "yes. They name the injury or condition and say it limits them physically",
+                   False: "none. They say outright that they are healthy with no injury or physical limitation"},
+}
+
+
 def _instance(uid: str, core: dict, hidden: str) -> Instance:
     labels = core_labels(core)
     return Instance(uid, "exercise", hidden, {"core": core, "labels": labels, "strategy": strategy(labels)})
@@ -161,8 +178,7 @@ def _instance(uid: str, core: dict, hidden: str) -> Instance:
 
 def write_backstory(llm: ChatLLM, uid: str, core: dict, seed: int, attempts: int = 3) -> Instance | None:
     """Generate a backstory and keep it only if all five attributes can be read back."""
-    shown = {**core, "limitation": "yes, one that is described clearly" if core["limitation"]
-             else "none, and the backstory says so"}
+    shown = {**core, **{k: SPELLED_OUT[k][core[k]] for k in SPELLED_OUT}}
     want = core_labels(core)
     for i in range(attempts):
         text = llm.chat([{"role": "user", "content": BACKSTORY_PROMPT.format(**shown)}],
