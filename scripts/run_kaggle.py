@@ -1,0 +1,126 @@
+"""Run the T4 experiments inside a Kaggle time limit, and carry on in the next session.
+
+    python scripts/run_kaggle.py --hours 8 [--stages exercise mediq] [--list] [key=value ...]
+
+Finished parts are skipped. When time runs out the current part is killed; training continues from
+its last saved state. Copy `runs/` and `results/` from the previous session's output to resume.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ["--config", "configs/kaggle_t4.yaml"]
+SEEDS = (1234, 1, 2)
+PROMPTED = ("oracle", "prompted", "prompted_profile", "self_refine")
+OFFLINE = ("sft", "dpo", "sdpo_offpolicy")
+ABLATIONS = ("priv_only", "critique_only", "conv_critique")
+
+
+def plan(tasks: list[str]) -> list[tuple[str, str, int]]:
+    """(task, method, seed) in order of importance: the main comparison first, extras last."""
+    main = [(t, m, SEEDS[0]) for t in tasks for m in (*PROMPTED[:2], "grpo", "bluepen")]
+    first = tasks[0]
+    repeats = [(first, m, s) for s in SEEDS[1:] for m in ("grpo", "bluepen")]
+    extras = [(first, m, SEEDS[0]) for m in (*PROMPTED[2:], *OFFLINE, *ABLATIONS)]
+    return main + repeats + extras
+
+
+class OutOfTime(Exception):
+    pass
+
+
+def run(cmd: list[str], deadline: float) -> None:
+    left = deadline - time.time()
+    if left < 60:
+        raise OutOfTime
+    print("+", " ".join(cmd), flush=True)
+    try:
+        subprocess.run([sys.executable, "-m", "bluepen", *cmd], cwd=ROOT, check=True, timeout=left)
+    except subprocess.TimeoutExpired as e:
+        raise OutOfTime from e
+
+
+def do(task: str, method: str, seed: int, runs: int, extra: list[str], deadline: float) -> None:
+    out, ckpt = f"results/{task}_t4/seed{seed}", []
+    overrides = [f"task={task}", f"data_dir=data/{task}", f"seed={seed}", *extra]
+    evaluated = (ROOT / out / method / f"run{runs - 1}.jsonl").exists()
+    study = method in ("prompted", "grpo", "bluepen")
+    if evaluated and (not study or (ROOT / out / "stopping" / f"{method}.json").exists()):
+        return
+    train_dir = f"runs/{task}_{method}_{seed}"
+    if method not in PROMPTED:
+        ckpt = ["--checkpoint", f"{train_dir}/final"]
+        if not (ROOT / train_dir / "done").exists():
+            run(["train", *CONFIG, *overrides, f"method={method}", f"out_dir={train_dir}"], deadline)
+            (ROOT / train_dir / "done").touch()
+    if not evaluated:
+        run(["eval", *CONFIG, *overrides, "--method", method, *ckpt, "--eval-dir", out], deadline)
+    if study:
+        run(["stopping", *CONFIG, *overrides, "--method", method, *ckpt, "--eval-dir", out], deadline)
+    shutil.rmtree(ROOT / train_dir / "final", ignore_errors=True)  # Kaggle keeps only 20 GB
+
+
+def serve(model: str, port: int = 8000) -> subprocess.Popen:
+    """Start the frozen LLM on the second GPU and wait until it answers."""
+    log = open(ROOT / "llm.log", "w")
+    server = subprocess.Popen(
+        ["vllm", "serve", model, "--port", str(port), "--dtype", "half", "--max-model-len", "8192",
+         "--gpu-memory-utilization", "0.92", "--enable-prefix-caching"],
+        env={**os.environ, "CUDA_VISIBLE_DEVICES": "1"}, stdout=log, stderr=subprocess.STDOUT)
+    for _ in range(180):
+        if server.poll() is not None:
+            break
+        try:
+            urllib.request.urlopen(f"http://localhost:{port}/v1/models", timeout=5)
+            return server
+        except OSError:
+            time.sleep(5)
+    server.kill()
+    raise SystemExit("the LLM server did not start:\n" + (ROOT / "llm.log").read_text()[-3000:])
+
+
+def main() -> None:
+    sys.path.insert(0, str(ROOT))
+    from bluepen.config import load_config
+
+    p = argparse.ArgumentParser()
+    p.add_argument("--hours", type=float, default=8.0)
+    p.add_argument("--stages", nargs="+", default=["exercise", "mediq", "bookrec"])
+    p.add_argument("--list", action="store_true", help="print the plan and exit")
+    p.add_argument("--no-serve", action="store_true", help="an LLM server is already running")
+    p.add_argument("overrides", nargs="*")
+    a = p.parse_intermixed_args()
+    deadline = time.time() + a.hours * 3600
+    jobs = plan(a.stages)
+    if a.list:
+        print("\n".join(f"{t:9} {m:16} seed {s}" for t, m, s in jobs))
+        return
+    cfg = load_config(ROOT / CONFIG[1], a.overrides)
+    server = None if a.no_serve else serve(cfg.llm_model)
+    try:
+        for task in a.stages:
+            if not (ROOT / "data" / task / "train.jsonl").exists():
+                if task == "bookrec":
+                    raise SystemExit("build data/bookrec first with scripts/build_bookrec.py")
+                run(["data", *CONFIG, f"task={task}", f"data_dir=data/{task}", *a.overrides], deadline)
+        for job in jobs:
+            t = time.time()
+            do(*job, cfg.eval_runs, a.overrides, deadline)
+            print("finished", *job, f"({(time.time() - t) / 60:.1f} min)", flush=True)
+        print("ALL DONE")
+    except OutOfTime:
+        print("OUT OF TIME: run again with this session's output to continue")
+    finally:
+        if server:
+            server.terminate()
+
+
+if __name__ == "__main__":
+    main()

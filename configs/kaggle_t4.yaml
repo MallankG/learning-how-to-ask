@@ -1,0 +1,29 @@
+# Two free Kaggle T4s (16 GB each): the policy on one, a real LLM as user and judge on the other.
+# Much smaller than the paper: a 7B policy and a 27B simulator do not fit.
+model: Qwen/Qwen2.5-0.5B-Instruct
+backend: openai
+llm_model: Qwen/Qwen2.5-7B-Instruct-AWQ
+device: cuda:0
+ref_device: cuda:0
+dtype: float32  # the T4 has no bf16 hardware, and fp16 gradients can underflow
+gradient_checkpointing: false
+gen_batch: 64
+micro_batch: 4
+micro_tokens: 6000
+workers: 32
+steps: 20
+users_per_step: 4
+group_size: 4
+max_turns: 8
+max_new_tokens: 64
+token_budget: 2048
+lr: 5.0e-6
+critique_tokens: 96
+eval_every: 0
+save_every: 0
+state_every: 5
+offline_samples: 4
+offline_lr: 5.0e-6
+eval_runs: 3
+eval_users: 60
+extra: {offline_users: 80}
