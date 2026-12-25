@@ -3,6 +3,7 @@
 model: Qwen/Qwen2.5-0.5B-Instruct
 backend: openai
 llm_model: Qwen/Qwen2.5-7B-Instruct-AWQ
+two_step_user: true  # a 7B model rarely completes the paper's nine-line simulator form
 device: cuda:0
 ref_device: cuda:0
 dtype: float32  # the T4 has no bf16 hardware, and fp16 gradients can underflow
@@ -12,7 +13,7 @@ micro_batch: 4
 micro_tokens: 6000
 workers: 64
 steps: 20
-users_per_step: 4
+users_per_step: 8
 group_size: 4
 max_turns: 8
 max_new_tokens: 64

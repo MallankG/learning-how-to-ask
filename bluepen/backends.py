@@ -17,8 +17,8 @@ def make_backend(cfg: Config):
 
         return ScriptedUser(), ScriptedJudge()
     if cfg.backend == "openai":
-        from .simulator import LLMUser
+        from .simulator import LLMUser, TwoStepUser
 
         llm = OpenAIChat(cfg.llm_url, cfg.llm_model, os.environ.get(cfg.llm_key_env, "EMPTY"))
-        return LLMUser(llm, cfg.sim_temperature), llm
+        return (TwoStepUser if cfg.two_step_user else LLMUser)(llm, cfg.sim_temperature), llm
     raise ValueError(f"unknown backend {cfg.backend!r}")

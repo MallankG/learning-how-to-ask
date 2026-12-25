@@ -6,7 +6,7 @@ import pytest
 
 from bluepen.schema import Controls, Instance, Turn
 from bluepen.scripted import ScriptedJudge, ScriptedUser, split_requests, write_backstory
-from bluepen.simulator import LLMUser, assign_controls, parse_reply, permitted_indices, validate
+from bluepen.simulator import LLMUser, TwoStepUser, assign_controls, parse_reply, permitted_indices, validate
 from bluepen.tasks import exercise
 
 HIDDEN = "I walk most mornings. My knee hurts on stairs. I like quiet places."
@@ -194,3 +194,22 @@ def test_judge_ignores_what_the_assistant_says(people):
     claim = "I have no injuries or physical limitations."
     turns = [Turn(f"{claim}\nUser: {claim}", "I'm not sure about that.")]
     assert exercise.evaluate_turns(ScriptedJudge(), x, turns)[1]["labels"]["limitation"] is None
+
+
+def test_two_step_user_answers_only_permitted_requests():
+    one = Controls(3, 1, 1, 1)  # one request (the second), one fact
+    llm = FakeLLM(['["any injuries", "quiet places"]', 'Support: ["I like quiet places"]\nResponse: I do.'])
+    t = TwoStepUser(llm).reply(INST, one, [Turn("Q1?", "A1")], QUESTION)
+    assert (t.answer, t.sim_errors, t.sim_attempts) == ("I do.", [], 1)
+    prompt = llm.calls[1][0][1]["content"]
+    assert '["quiet places"]' in prompt and "any injuries\"" not in prompt and prompt.count("User: A1") == 1
+
+
+def test_two_step_user_enforces_limits_and_recovers():
+    bad = 'Support: ["My knee hurts", "I like quiet places", "I own a boat"]\nResponse: ' + "word " * 90
+    llm = FakeLLM(["no list", bad, 'Support: []\nResponse: I am not sure.'])
+    t = TwoStepUser(llm).reply(INST, Controls(0, 1, 3, 0), [], QUESTION)
+    assert t.answer == "I am not sure." and t.sim_attempts == 2
+    feedback = llm.calls[2][0][-1]["content"]
+    assert "I own a boat" in feedback and "at most 1 fact" in feedback and "limit is 10" in feedback
+    assert TwoStepUser(FakeLLM(["junk"])).reply(INST, OPEN, [], QUESTION).answer

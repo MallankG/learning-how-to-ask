@@ -33,6 +33,7 @@ class Config:
     llm_key_env: str = "LLM_API_KEY"
     workers: int = 64
     sim_temperature: float = 0.7
+    two_step_user: bool = False  # simpler simulator prompts for small models, with the same limits
     cooperative: bool = False
 
     seed: int = 1234

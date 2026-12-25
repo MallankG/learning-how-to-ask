@@ -192,3 +192,96 @@ class LLMUser:
                  "with every constraint satisfied."},
             ]
         return Turn(question, response or "I'm not sure about that.", sim_errors=errors, sim_attempts=attempt)
+
+
+ROLES = {
+    "exercise": "a user talking to an exercise coach. The hidden facts are your own life story",
+    "mediq": "a triage nurse answering an attending doctor. The hidden facts are the patient's case",
+    "bookrec": "a reader answering questions about your taste in books. The hidden facts are your past ratings "
+               "(4-5 liked, 1-2 disliked) and reviews",
+}
+SPLIT_PROMPT = """List every separate piece of information this message asks for. Topics joined by "and", "or" or \
+commas are separate. Copy a short phrase from the message for each one.
+
+Message: {question}
+
+Answer with a JSON list of strings and nothing else."""
+FACTS_SYSTEM = """You are {role}. You may use only the hidden facts, never guesses or outside knowledge.
+
+HIDDEN FACTS
+{hidden}"""
+REPLY_PROMPT = """CONVERSATION SO FAR
+{history}
+
+Answer only this part of the last message: {requests}
+{detail}
+Use at most {facts} from the hidden facts, and at most {words} words. If the hidden facts do not answer it, say \
+naturally that you don't know. Speak in the first person and never mention hidden facts.
+
+Write exactly two lines:
+Support: a JSON list with an exact quote from the hidden facts for each fact you use, or [] if they do not answer it
+Response: what you say"""
+
+
+class TwoStepUser:
+    """The same limits as ``LLMUser``, for small models that cannot fill in its nine-line form. Not in the paper.
+
+    Step 1 lists the requests. Code then picks which ones may be answered, and step 2 answers only those.
+    """
+
+    def __init__(self, llm: ChatLLM, temperature: float = 0.7, attempts: int = 3):
+        self.llm, self.temperature, self.attempts = llm, temperature, attempts
+
+    def requests(self, question: str, seed: int) -> list[str]:
+        raw = self.llm.chat([{"role": "user", "content": SPLIT_PROMPT.format(question=question)}],
+                            temperature=0.0, max_tokens=160, seed=seed)
+        try:
+            found = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
+            found = [x.strip() for x in found if isinstance(x, str) and x.strip()]
+        except ValueError:
+            found = []
+        return found or [question]
+
+    def reply(self, inst: Instance, controls: Controls, turns: list[Turn], question: str, seed: int = 0) -> Turn:
+        base = _hash(seed, inst.uid, len(turns)) % 2**30
+        asked = self.requests(question, base)
+        chosen = [asked[i] for i in permitted_indices(len(asked), controls)]
+        budget, words = INFO_FACTS[controls.info], VERBOSITY_WORDS[controls.verbosity]
+        vague = controls.attention == 0 or controls.info == 0
+        prompt = REPLY_PROMPT.format(
+            history=render_history(turns + [Turn(question, "")]).rsplit("\nUser:", 1)[0],
+            requests=json.dumps(chosen, ensure_ascii=False), words=words,
+            detail="Answer it only vaguely, without specifics." if vague else "Answer it concretely.",
+            facts="every fact that answers it" if budget is None else f"{budget} fact{'s' * (budget > 1)}")
+        messages = [{"role": "system", "content": FACTS_SYSTEM.format(role=ROLES[inst.task], hidden=inst.hidden)},
+                    {"role": "user", "content": prompt}]
+        errors, response, source = [], "", f" {_normalise(inst.hidden)} "
+        for attempt in range(1, self.attempts + 1):
+            raw = self.llm.chat(messages, temperature=self.temperature, max_tokens=260, seed=base + attempt)
+            errors, said = self.check(raw, source, budget, words)
+            response = said or response
+            if not errors:
+                break
+            messages = messages[:2] + [{"role": "assistant", "content": raw}, {"role": "user", "content":
+                "Problems:\n- " + "\n- ".join(errors) + "\nWrite both lines again, corrected."}]
+        return Turn(question, response or "I'm not sure about that.", sim_errors=errors, sim_attempts=attempt)
+
+    @staticmethod
+    def check(raw: str, source: str, budget: int | None, words: int) -> tuple[list[str], str]:
+        head, mark, said = raw.partition("Response:")
+        said = " ".join(said.split())
+        if not mark or not said:
+            return ["the Response line is missing"], ""
+        try:
+            support = json.loads(head[head.index("["): head.rindex("]") + 1])
+            if not all(isinstance(s, str) for s in support):
+                raise ValueError
+        except ValueError:
+            return ["Support must be a JSON list of strings"], said
+        errors = [f'"{s[:80]}" is not an exact quote from the hidden facts' for s in support
+                  if f" {_normalise(s)} " not in source or len(_normalise(s).split()) < 2]
+        if budget is not None and len(support) > budget:
+            errors.append(f"use at most {budget} fact(s), you used {len(support)}")
+        if count_words(said) > words:
+            errors.append(f"the Response has {count_words(said)} words, the limit is {words}")
+        return errors, said
