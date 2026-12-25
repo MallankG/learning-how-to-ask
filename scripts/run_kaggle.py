@@ -109,7 +109,8 @@ def main() -> None:
             if not (ROOT / "data" / task / "train.jsonl").exists():
                 if task == "bookrec":
                     raise SystemExit("build data/bookrec first with scripts/build_bookrec.py")
-                run(["data", *CONFIG, f"task={task}", f"data_dir=data/{task}", *a.overrides], deadline)
+                run(["data", *CONFIG, f"task={task}", f"data_dir=data/{task}", "--n-train", "200", "--n-test", "60",
+                     *a.overrides], deadline)  # enough for every step here, and quicker to generate
         for job in jobs:
             t = time.time()
             do(*job, cfg.eval_runs, a.overrides, deadline)
