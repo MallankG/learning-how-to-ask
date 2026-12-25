@@ -10,7 +10,7 @@ gradient_checkpointing: false
 gen_batch: 64
 micro_batch: 4
 micro_tokens: 6000
-workers: 32
+workers: 64
 steps: 20
 users_per_step: 4
 group_size: 4

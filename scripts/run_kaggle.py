@@ -1,6 +1,6 @@
 """Run the T4 experiments inside a Kaggle time limit, and carry on in the next session.
 
-    python scripts/run_kaggle.py --hours 8 [--stages exercise mediq] [--list] [key=value ...]
+    python scripts/run_kaggle.py --hours 8 [--stages exercise,mediq] [--list] [key=value ...]
 
 Finished parts are skipped. When time runs out the current part is killed; training continues from
 its last saved state. Copy `runs/` and `results/` from the previous session's output to resume.
@@ -92,7 +92,7 @@ def main() -> None:
 
     p = argparse.ArgumentParser()
     p.add_argument("--hours", type=float, default=8.0)
-    p.add_argument("--stages", nargs="+", default=["exercise", "mediq", "bookrec"])
+    p.add_argument("--stages", type=lambda x: x.split(","), default=["exercise", "mediq", "bookrec"])
     p.add_argument("--list", action="store_true", help="print the plan and exit")
     p.add_argument("--no-serve", action="store_true", help="an LLM server is already running")
     p.add_argument("overrides", nargs="*")
