@@ -47,6 +47,16 @@ def run(cmd: list[str], deadline: float) -> None:
         raise OutOfTime from e
 
 
+def make_data(task: str, extra: list[str], deadline: float) -> None:
+    if (ROOT / "data" / task / "train.jsonl").exists():
+        return
+    if task == "bookrec":
+        raise FileNotFoundError("build data/bookrec with scripts/build_bookrec.py")
+    # Enough users for every step here, and quicker to generate than the paper's sets.
+    run(["data", *CONFIG, f"task={task}", f"data_dir=data/{task}", "--n-train", "200", "--n-test", "60", *extra],
+        deadline)
+
+
 def do(task: str, method: str, seed: int, runs: int, extra: list[str], deadline: float) -> None:
     out, ckpt = f"results/{task}_t4/seed{seed}", []
     overrides = [f"task={task}", f"data_dir=data/{task}", f"seed={seed}", *extra]
@@ -105,17 +115,17 @@ def main() -> None:
     cfg = load_config(ROOT / CONFIG[1], a.overrides)
     server = None if a.no_serve else serve(cfg.llm_model)
     try:
-        for task in a.stages:
-            if not (ROOT / "data" / task / "train.jsonl").exists():
-                if task == "bookrec":
-                    raise SystemExit("build data/bookrec first with scripts/build_bookrec.py")
-                run(["data", *CONFIG, f"task={task}", f"data_dir=data/{task}", "--n-train", "200", "--n-test", "60",
-                     *a.overrides], deadline)  # enough for every step here, and quicker to generate
+        failed = []
         for job in jobs:
             t = time.time()
-            do(*job, cfg.eval_runs, a.overrides, deadline)
-            print("finished", *job, f"({(time.time() - t) / 60:.1f} min)", flush=True)
-        print("ALL DONE")
+            try:
+                make_data(job[0], a.overrides, deadline)
+                do(*job, cfg.eval_runs, a.overrides, deadline)
+                print("finished", *job, f"({(time.time() - t) / 60:.1f} min)", flush=True)
+            except (subprocess.CalledProcessError, FileNotFoundError) as e:  # keep the GPU busy with the rest
+                failed.append(job)
+                print("FAILED", *job, e, flush=True)
+        print("ALL DONE" if not failed else f"DONE, but these failed: {failed}")
     except OutOfTime:
         print("OUT OF TIME: run again with this session's output to continue")
     finally:
