@@ -27,18 +27,38 @@ Methods: `bluepen`, `grpo`, `sft`, `dpo`, `sdpo_offpolicy`, `prompted`, `prompte
 
 ## What has and has not been run
 
-**The paper's results are not reproduced here.** There was no GPU budget, so nothing below confirms or contradicts the paper.
+**The paper's results are not reproduced here.** Everything ran on a CPU or Kaggle's free GPUs with much smaller models, so nothing below confirms or contradicts the paper.
 
 | Part | State |
 |---|---|
 | GRPO and BluePen training, 0.5B model, `exercise` with a rule-based user | Run on CPU, results below |
 | Prompted baseline, oracle and stopping study, same setting | Run on CPU, results below |
-| `mediq` and `bookrec` data builds (800 train and 200 test users each) | Built and checked, no model run on them |
+| GRPO and BluePen, 0.5B model, `exercise` and `mediq` with a 7B model as user and judge | One training run each on Kaggle, results below |
+| `bookrec` | Data built; untrained model partly evaluated, nothing trained |
 | Offline baselines, self-refine, prompted profile and ablations | Unit tests only |
 | 7B policy with the 27B simulator, `run_paper.sh`, `serve_llm.sh` | Never run |
 | Question labelling with a real model, human pilot study | Never run |
 
 `bookrec` was built from the first 6 GB of the Amazon book reviews, not the whole file.
+
+## Kaggle result
+
+Qwen2.5-0.5B asks, Qwen2.5-7B plays the user and the judge. 20 training steps with 32 conversations each, 60 unseen users, 3 test runs.
+
+| Task | Untrained | GRPO | BluePen | Given the hidden information |
+|---|---|---|---|---|
+| `exercise` | 28.1 | 45.0 | 30.6 | 100.0 |
+| `mediq` | 33.9 | 38.5 | 27.7 | 44.4 |
+
+GRPO is ahead of BluePen on both, the opposite of the paper. Each method was trained once, so this could change with other training runs. Intervals and caveats are in [`results/kaggle_t4`](results/kaggle_t4).
+
+This setup differs from the paper in more than size:
+
+- The simulated user works in two steps (`TwoStepUser`, ours). The 7B model could not reliably fill in the paper's nine-line form.
+- Conversations stop at 8 questions, not 20, and there is no penalty for reaching that limit. With the paper's penalty, both methods learned to ask nothing on `exercise` ([first attempt](results/kaggle_first_try)).
+- Generation and critique scoring use 16-bit numbers; training uses 32-bit.
+
+To run it, turn on GPU T4 x2 and internet in a Kaggle notebook and use the command at the top of `scripts/kaggle_session.sh`.
 
 ## Small CPU result
 
@@ -114,8 +134,13 @@ These are choices made here, and they could move the numbers:
 - **A good average can hide a narrow skill.** Both models scored higher by finding one easy, valuable question. Counting which facts each method uncovered showed this; the score did not.
 - **The critic has to be good.** In the critiques I read, the 0.5B model praised nearly every question, even absurd ones. BluePen's extra signal is only as useful as those critiques, so a model this small is a weak test of the idea.
 - **Check transcripts during training, not only the score.** The collapse at the higher learning rate was obvious in the conversations and hidden in the noisy scores.
+- **A penalty can teach the wrong lesson.** Shortening conversations made the paper's length penalty so common that asking nothing paid best, and training found that quickly.
 - **Save resumable state early.** One shutdown cost seven training steps.
 
 ## Data
 
 Nothing is stored in this repo. `exercise` is generated, `mediq` downloads from [stellalisy/mediQ](https://huggingface.co/datasets/stellalisy/mediQ) (CC BY 4.0), and `bookrec` is built from [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023).
+
+## License
+
+[MIT License with Claude Restriction](LICENSE). This covers the code here. The datasets keep their own licenses.
