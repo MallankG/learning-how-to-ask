@@ -7,6 +7,7 @@ its last saved state. Copy `runs/` and `results/` from the previous session's ou
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -21,6 +22,9 @@ SEEDS = (1234, 1, 2)
 PROMPTED = ("oracle", "prompted", "prompted_profile", "self_refine")
 OFFLINE = ("sft", "dpo", "sdpo_offpolicy")
 ABLATIONS = ("priv_only", "critique_only", "conv_critique")
+# BookRec ranks ten sets per user after one long text. With 64 users at once those texts pushed each other out of the
+# server's prefix cache, and requests ran into the client's time limit.
+TASK_OVERRIDES = {"bookrec": ["workers=12"]}
 
 
 def plan(tasks: list[str]) -> list[tuple[str, str, int]]:
@@ -57,10 +61,18 @@ def make_data(task: str, extra: list[str], deadline: float) -> None:
         deadline)
 
 
+def scored(path: Path) -> bool:
+    """An evaluation file exists and at most half of its users failed; otherwise it is worth running again."""
+    if not path.exists():
+        return False
+    rows = [json.loads(x) for x in path.read_text().splitlines()]
+    return 2 * sum(r["score"] is None for r in rows) <= len(rows)
+
+
 def do(task: str, method: str, seed: int, runs: int, extra: list[str], deadline: float) -> None:
     out, ckpt = f"results/{task}_t4/seed{seed}", []
-    overrides = [f"task={task}", f"data_dir=data/{task}", f"seed={seed}", *extra]
-    evaluated = (ROOT / out / method / f"run{runs - 1}.jsonl").exists()
+    overrides = [f"task={task}", f"data_dir=data/{task}", f"seed={seed}", *TASK_OVERRIDES.get(task, []), *extra]
+    evaluated = scored(ROOT / out / method / f"run{runs - 1}.jsonl")
     study = method in ("prompted", "grpo", "bluepen")
     if evaluated and (not study or (ROOT / out / "stopping" / f"{method}.json").exists()):
         return

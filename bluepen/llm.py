@@ -24,7 +24,7 @@ class ChatLLM(Protocol):
 class OpenAIChat:
     """Works with vLLM, SGLang, llama.cpp server or a hosted endpoint."""
 
-    def __init__(self, base_url: str, model: str, api_key: str = "EMPTY", timeout: float = 300,
+    def __init__(self, base_url: str, model: str, api_key: str = "EMPTY", timeout: float = 900,
                  retries: int = 4, disable_thinking: bool = True):
         self.model, self.retries, self.disable_thinking = model, retries, disable_thinking
         self.http = httpx.Client(
