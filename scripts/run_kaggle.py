@@ -28,12 +28,13 @@ TASK_OVERRIDES = {"bookrec": ["workers=12"]}
 
 
 def plan(tasks: list[str]) -> list[tuple[str, str, int]]:
-    """(task, method, seed) in order of importance: the main comparison first, extras last."""
-    main = [(t, m, SEEDS[0]) for t in tasks for m in (*PROMPTED[:2], "grpo", "bluepen")]
+    """(task, method, seed): the main comparison, repeats and extras on the first task, then the other tasks."""
     first = tasks[0]
+    main, others = ([(t, m, SEEDS[0]) for t in ts for m in (*PROMPTED[:2], "grpo", "bluepen")]
+                    for ts in ([first], tasks[1:]))
     repeats = [(first, m, s) for s in SEEDS[1:] for m in ("grpo", "bluepen")]
     extras = [(first, m, SEEDS[0]) for m in (*PROMPTED[2:], *OFFLINE, *ABLATIONS)]
-    return main + repeats + extras
+    return main + repeats + extras + others
 
 
 class OutOfTime(Exception):
