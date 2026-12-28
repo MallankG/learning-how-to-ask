@@ -2,6 +2,10 @@
 
 A reimplementation of BluePen, from [Learning How to Ask: Closing the User Information Gap Through Multi-Turn Interactions](https://arxiv.org/abs/2612.17625) (Joshi et al., 2026). The authors had not released training code when this was written (24 December 2026), so everything here is built from the paper's text and appendices.
 
+![Bar chart of the Kaggle scores. On exercise: untrained 28.1, GRPO 41.0, BluePen 33.7. On mediq: untrained 33.9, GRPO 38.5, BluePen 27.7](docs/images/kaggle-result.png)
+
+Drawn from the table in [Kaggle result](#kaggle-result), which explains the limits of these runs.
+
 ## Why
 
 When a user is new, an assistant knows nothing about them and has to ask. Training on the final result alone ("was the recommendation good?") does not say which question helped, or when to stop asking.
