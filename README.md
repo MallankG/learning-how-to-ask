@@ -34,9 +34,8 @@ Methods: `bluepen`, `grpo`, `sft`, `dpo`, `sdpo_offpolicy`, `prompted`, `prompte
 | GRPO and BluePen training, 0.5B model, `exercise` with a rule-based user | Run on CPU, results below |
 | Prompted baseline, oracle and stopping study, same setting | Run on CPU, results below |
 | GRPO and BluePen, 0.5B model, `exercise` and `mediq` with a 7B model as user and judge | Run on Kaggle, results below: 3 training runs each on `exercise`, 1 on `mediq` |
-| `bookrec` | Data built; untrained model partly evaluated, nothing trained |
-| Offline baselines, self-refine, prompted profile, `priv_only` ablation | One run each on Kaggle, `exercise` only |
-| `critique_only` and `conv_critique` ablations | Unit tests only |
+| `bookrec` | Untrained model and oracle evaluated on Kaggle; GRPO partly trained, BluePen not trained |
+| Offline baselines, self-refine, prompted profile and the three ablations | One run each on Kaggle, `exercise` only |
 | 7B policy with the 27B simulator, `run_paper.sh`, `serve_llm.sh` | Never run |
 | Question labelling with a real model, human pilot study | Never run |
 
@@ -53,7 +52,9 @@ Qwen2.5-0.5B asks, Qwen2.5-7B plays the user and the judge. 20 training steps wi
 
 GRPO is ahead of BluePen on both, the opposite of the paper. On `exercise` it led in all three training runs, by 14.4, 2.6 and 5.0 points. Three runs are too few to be sure of the size of that lead, or that it is real (p = 0.18 across runs).
 
-Teaching with the private information alone, without the critique, scored 38.3 in one run, against 30.6 for BluePen from the same seed. That suggests the 0.5B model's critiques hurt more than they help here. The other baselines, intervals and caveats are in [`results/kaggle_t4`](results/kaggle_t4).
+Two ablations beat BluePen's 30.6 from the same seed: private information without a critique (38.3), and one critique for the whole conversation instead of one per question (38.4). That suggests the 0.5B model's critiques of single questions do not help here, but each was one run.
+
+`bookrec` is a weak test in this setup: given a reader's real past reviews, the 7B judge ranked books no better than chance. The other baselines, intervals and caveats are in [`results/kaggle_t4`](results/kaggle_t4).
 
 This setup differs from the paper in more than size:
 
@@ -138,6 +139,7 @@ These are choices made here, and they could move the numbers:
 - **The critic has to be good.** In the critiques I read, the 0.5B model praised nearly every question, even absurd ones. BluePen's extra signal is only as useful as those critiques, so a model this small is a weak test of the idea.
 - **Check transcripts during training, not only the score.** The collapse at the higher learning rate was obvious in the conversations and hidden in the noisy scores.
 - **One training run is not a result.** GRPO's lead on `exercise` ranged from 2.6 to 14.4 points depending only on the seed.
+- **Check the ceiling before training.** Scoring the judge with all the hidden information first would have shown that it cannot do `bookrec`, before hours of GPU time went into it.
 - **A penalty can teach the wrong lesson.** Shortening conversations made the paper's length penalty so common that asking nothing paid best, and training found that quickly.
 - **Save resumable state early.** One shutdown cost seven training steps.
 

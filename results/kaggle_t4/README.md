@@ -1,4 +1,4 @@
-# Kaggle T4 results (sessions 1 and 2, 25 to 27 December 2026)
+# Kaggle T4 results (sessions 1 to 3, 25 to 28 December 2026)
 
 Config: `configs/kaggle_t4.yaml`. A 0.5B model asks the questions; a 7B model plays the user and the judge.
 60 unseen users, 3 evaluation runs averaged per user. Score out of 100.
@@ -35,6 +35,8 @@ time, but too few runs to be sure of it.
 | Method | Score | Questions asked | Difference from untrained (95% interval) |
 |---|---|---|---|
 | Ablation: private information, no critique (`priv_only`) | 38.3 | 8.0 | 10.2 (6.8 to 13.9) |
+| Ablation: one critique for the whole conversation (`conv_critique`) | 38.4 | 8.0 | 10.3 (5.4 to 15.8) |
+| Ablation: critique, no private information (`critique_only`) | 33.4 | 8.0 | 5.3 (0.6 to 10.0) |
 | SFT | 29.2 | 7.9 | 1.1 (-3.6 to 5.9) |
 | Self-refine | 28.4 | 7.7 | 0.2 (-3.6 to 4.3) |
 | Untrained | 28.1 | 7.7 | |
@@ -42,8 +44,24 @@ time, but too few runs to be sure of it.
 | Off-policy SDPO | 19.5 | 7.0 | -8.7 (-12.7 to -4.8) |
 | Prompted profile | 15.5 | 2.3 | -12.6 (-17.3 to -8.6) |
 
-`priv_only` beat BluePen with the same seed by 7.7 points (2.9 to 13.1). That fits the idea that the 0.5B model's
-critiques are too poor to help, but it is one training run. None of these comparisons is corrected for multiple tests.
+GRPO and BluePen scored 45.0 and 30.6 with this seed. `priv_only` beat BluePen by 7.7 points (2.9 to 13.1) and
+`conv_critique` by 7.8 (3.0 to 12.7), while GRPO beat all three ablations. That fits the idea that the 0.5B model's
+critiques of single questions are too poor to help. But seed 1234 was BluePen's worst of three, and each ablation was
+trained once. None of these comparisons is corrected for multiple tests.
+
+## BookRec (not finished)
+
+Score is MRR times 100: 100 means the right book is always ranked first, and ranking at random gives 29.3.
+
+| Method | Score |
+|---|---|
+| Untrained model | 36.5 |
+| Given the reader's full past reviews | 30.7 |
+
+The judge does no better than chance when it reads a reader's real reviews, and worse than with an 8-question interview
+(5.9 points, 3.3 to 8.7). So the 7B judge cannot use long reviews to rank books, and this setup is a weak test of the
+paper's BookRec claims. GRPO training stopped at step 13 of 20 when the session ended, with no sign of its score rising
+(41 at step 1, 28 at step 13, noisy). BluePen has not been trained on it.
 
 ## Limits
 
@@ -51,7 +69,6 @@ critiques are too poor to help, but it is one training run. None of these compar
   BluePen, none on ExercisePred. One MediQ user has no GRPO score.
 - GRPO and BluePen asked the maximum 8 questions in almost every conversation, so this says nothing about learning
   when to stop.
-- `critique_only` and `conv_critique` have no scores yet.
-- BookRec is not finished. Two untrained runs scored about 37. The run given the hidden information is unusable:
-  141 of its 180 evaluations failed.
+- In session 1, 141 of 180 BookRec evaluations given the hidden information failed. With fewer parallel requests and a
+  longer time limit, 3 of 180 did. The table uses the later runs.
 - Numbers were computed from the `SCORES` lines in the run's log. Transcripts are in the Kaggle notebook's output.
