@@ -37,9 +37,9 @@ Methods: `bluepen`, `grpo`, `sft`, `dpo`, `sdpo_offpolicy`, `prompted`, `prompte
 |---|---|
 | GRPO and BluePen training, 0.5B model, `exercise` with a rule-based user | Run on CPU, results below |
 | Prompted baseline, oracle and stopping study, same setting | Run on CPU, results below |
-| GRPO and BluePen, 0.5B model, `exercise` and `mediq` with a 7B model as user and judge | Run on Kaggle, results below: 3 training runs each on `exercise`, 1 on `mediq` |
+| GRPO and BluePen, 0.5B model, `exercise` and `mediq` with a 7B model as user and judge | Run on Kaggle, results below: 3 training runs each |
 | `bookrec` | Untrained model and oracle evaluated on Kaggle; GRPO partly trained, BluePen not trained |
-| Offline baselines, self-refine, prompted profile and the three ablations | One run each on Kaggle, `exercise` only |
+| Offline baselines, self-refine, prompted profile and the three ablations | One run each on Kaggle, `exercise`; three of them also on `mediq` |
 | 7B policy with the 27B simulator, `run_paper.sh`, `serve_llm.sh` | Never run |
 | Question labelling with a real model, human pilot study | Never run |
 
@@ -52,9 +52,11 @@ Qwen2.5-0.5B asks, Qwen2.5-7B plays the user and the judge. 20 training steps wi
 | Task | Untrained | GRPO | BluePen | Given the hidden information |
 |---|---|---|---|---|
 | `exercise` (mean of 3 training runs) | 28.1 | 41.0 | 33.7 | 100.0 |
-| `mediq` (1 training run) | 33.9 | 38.5 | 27.7 | 44.4 |
+| `mediq` (mean of 3 training runs) | 33.9 | 33.2 | 31.8 | 44.4 |
 
-GRPO is ahead of BluePen on both, the opposite of the paper. On `exercise` it led in all three training runs, by 14.4, 2.6 and 5.0 points. Three runs are too few to be sure of the size of that lead, or that it is real (p = 0.18 across runs).
+BluePen does not beat GRPO on either task, unlike in the paper. On `exercise` GRPO led in all three training runs, by 14.4, 2.6 and 5.0 points. Three runs are too few to be sure of the size of that lead, or that it is real (p = 0.18 across runs).
+
+On `mediq` the two are level, and neither beats the untrained model. In two of the six training runs, one per method, the model learned to ask nothing at all. That costs almost no score, because the 7B judge gains little from the answers.
 
 Two ablations beat BluePen's 30.6 from the same seed: private information without a critique (38.3), and one critique for the whole conversation instead of one per question (38.4). That suggests the 0.5B model's critiques of single questions do not help here, but each was one run.
 
@@ -142,7 +144,7 @@ These are choices made here, and they could move the numbers:
 - **A good average can hide a narrow skill.** Both models scored higher by finding one easy, valuable question. Counting which facts each method uncovered showed this; the score did not.
 - **The critic has to be good.** In the critiques I read, the 0.5B model praised nearly every question, even absurd ones. BluePen's extra signal is only as useful as those critiques, so a model this small is a weak test of the idea.
 - **Check transcripts during training, not only the score.** The collapse at the higher learning rate was obvious in the conversations and hidden in the noisy scores.
-- **One training run is not a result.** GRPO's lead on `exercise` ranged from 2.6 to 14.4 points depending only on the seed.
+- **One training run is not a result.** GRPO won the first `mediq` run by 10 points and lost the next two. Its lead on `exercise` ranged from 2.6 to 14.4 points depending only on the seed.
 - **Check the ceiling before training.** Scoring the judge with all the hidden information first would have shown that it cannot do `bookrec`, before hours of GPU time went into it.
 - **A penalty can teach the wrong lesson.** Shortening conversations made the paper's length penalty so common that asking nothing paid best, and training found that quickly.
 - **Save resumable state early.** One shutdown cost seven training steps.
